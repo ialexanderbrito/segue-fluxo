@@ -1,0 +1,294 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: rooms
+    // Document ID: {roomCode} (4-6 uppercase alphanumeric characters, ^[A-Z0-9]{4,6}$)
+    // Fields:
+    //   - code: string (required, immutable, matches document ID)
+    //   - phase: string (required, enum: 'lobby' | 'answering' | 'comparing' | 'round_result' | 'finished')
+    //   - hostId: string (required, immutable, 1..128 chars, equals creator's auth.uid)
+    //   - config: map (required, RoomConfig)
+    //       - decks: list (required, 1..3 items)
+    //       - winCondition: string (required, enum: 'rounds' | 'fish_limit')
+    //       - maxRounds: int (required, 1..50)
+    //       - fishLimit: int (required, 1..20)
+    //       - timerSeconds: int (required, 0..300)
+    //   - players: list (required, 1..8 Player maps)
+    //   - usedCardIds: list (required, 0..200 strings)
+    //   - currentRound: map | null (required, RoundState when active, null in lobby)
+    //       - number: int (required, 1..100)
+    //       - readerId: string (required, 1..128 chars)
+    //       - card: map (required: id, deck, prompt; optional: options, botAnswers)
+    //       - startedAt: int (required, > 0)
+    //       - answers: map (required, 0..8 entries keyed by playerId)
+    //       - groups: list (required, 0..8 AnswerGroup maps)
+    //       - penalizedPlayerIds: list (required, 0..8 strings)
+    //       - majorityGroupIds: list (required, 0..8 strings)
+    //   - history: list (required, 0..100 RoundHistoryEntry maps)
+    //   - createdAt: int (required, immutable, > 0, Unix ms timestamp)
+    //   - updatedAt: int (required, > 0, Unix ms timestamp)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isHost() {
+      return isAuthenticated() && resource.data.hostId == request.auth.uid;
+    }
+
+    function isReader() {
+      return isAuthenticated() &&
+             resource.data.currentRound != null &&
+             resource.data.currentRound.readerId == request.auth.uid;
+    }
+
+    function uidUnchanged() {
+      return !('hostId' in request.resource.data) ||
+             request.resource.data.hostId == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('hostId' in request.resource.data) ||
+             request.resource.data.hostId == resource.data.hostId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{4,6}$');
+    }
+
+    function isValidPhase(phase) {
+      return phase in ['lobby', 'answering', 'comparing', 'round_result', 'finished'];
+    }
+
+    function isValidDeck(deck) {
+      return deck in ['classico', 'isso_ou_aquilo', 'mais18'];
+    }
+
+    function isPlayerInList(players, uid) {
+      return (players.size() > 0 && players[0].id == uid) ||
+             (players.size() > 1 && players[1].id == uid) ||
+             (players.size() > 2 && players[2].id == uid) ||
+             (players.size() > 3 && players[3].id == uid) ||
+             (players.size() > 4 && players[4].id == uid) ||
+             (players.size() > 5 && players[5].id == uid) ||
+             (players.size() > 6 && players[6].id == uid) ||
+             (players.size() > 7 && players[7].id == uid);
+    }
+
+    function isRemovingPlayerAt(prevPlayers, nextPlayers, idx, uid) {
+      return prevPlayers.size() > idx &&
+             prevPlayers[idx].id == uid &&
+             prevPlayers[0:idx].concat(prevPlayers[idx + 1:prevPlayers.size()]) == nextPlayers;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidConfig(config) {
+      return config is map &&
+             hasRequiredFields(config, ['decks', 'winCondition', 'maxRounds', 'fishLimit', 'timerSeconds']) &&
+             hasOnlyAllowedFields(config, ['decks', 'winCondition', 'maxRounds', 'fishLimit', 'timerSeconds']) &&
+             config.decks is list &&
+             config.decks.size() >= 1 &&
+             config.decks.size() <= 3 &&
+             config.winCondition in ['rounds', 'fish_limit'] &&
+             config.maxRounds is int && config.maxRounds >= 1 && config.maxRounds <= 50 &&
+             config.fishLimit is int && config.fishLimit >= 1 && config.fishLimit <= 20 &&
+             config.timerSeconds is int && config.timerSeconds >= 0 && config.timerSeconds <= 300;
+    }
+
+    function isValidCard(card) {
+      return card is map &&
+             hasRequiredFields(card, ['id', 'deck', 'prompt']) &&
+             hasOnlyAllowedFields(card, ['id', 'deck', 'prompt', 'options', 'botAnswers']) &&
+             card.id is string && card.id.size() >= 1 && card.id.size() <= 64 &&
+             isValidDeck(card.deck) &&
+             card.prompt is string && card.prompt.size() >= 1 && card.prompt.size() <= 500 &&
+             (!('options' in card) || (card.options is list && card.options.size() == 2)) &&
+             (!('botAnswers' in card) || (card.botAnswers is list && card.botAnswers.size() <= 20));
+    }
+
+    function isValidRound(round) {
+      return round == null || (
+        round is map &&
+        hasRequiredFields(round, [
+          'number', 'readerId', 'card', 'startedAt',
+          'answers', 'groups', 'penalizedPlayerIds', 'majorityGroupIds'
+        ]) &&
+        hasOnlyAllowedFields(round, [
+          'number', 'readerId', 'card', 'startedAt',
+          'answers', 'groups', 'penalizedPlayerIds', 'majorityGroupIds'
+        ]) &&
+        round.number is int && round.number >= 1 && round.number <= 100 &&
+        round.readerId is string && round.readerId.size() >= 1 && round.readerId.size() <= 128 &&
+        isValidCard(round.card) &&
+        round.startedAt is int && round.startedAt > 0 &&
+        round.answers is map && round.answers.size() <= 8 &&
+        round.groups is list && round.groups.size() <= 8 &&
+        round.penalizedPlayerIds is list && round.penalizedPlayerIds.size() <= 8 &&
+        round.majorityGroupIds is list && round.majorityGroupIds.size() <= 8
+      );
+    }
+
+    function isValidRoom(data, roomCode) {
+      return hasRequiredFields(data, [
+               'code', 'phase', 'hostId', 'config', 'players',
+               'usedCardIds', 'currentRound', 'history', 'createdAt', 'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'code', 'phase', 'hostId', 'config', 'players',
+               'usedCardIds', 'currentRound', 'history', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidRoomCode(roomCode) &&
+             data.code == roomCode &&
+             isValidPhase(data.phase) &&
+             data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+             isValidConfig(data.config) &&
+             data.players is list && data.players.size() >= 1 && data.players.size() <= 8 &&
+             data.usedCardIds is list && data.usedCardIds.size() <= 200 &&
+             isValidRound(data.currentRound) &&
+             data.history is list && data.history.size() <= 100 &&
+             data.createdAt is int && data.createdAt > 0 &&
+             data.updatedAt is int && data.updatedAt >= data.createdAt;
+    }
+
+    // Validate a new player joining a room in the lobby phase without tampering with existing players
+    function isJoiningLobby() {
+      let prevPlayers = resource.data.players;
+      let prevCount = prevPlayers.size();
+      let nextPlayers = request.resource.data.players;
+      let newPlayer = nextPlayers[prevCount];
+      return resource.data.phase == 'lobby' &&
+             request.resource.data.phase == 'lobby' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'updatedAt']) &&
+             nextPlayers.size() == prevCount + 1 &&
+             nextPlayers.size() <= 8 &&
+             !isPlayerInList(prevPlayers, request.auth.uid) &&
+             prevPlayers.concat([newPlayer]) == nextPlayers &&
+             newPlayer is map &&
+             hasRequiredFields(newPlayer, ['id', 'name', 'fish', 'isHost', 'avatarColor', 'joinedAt']) &&
+             hasOnlyAllowedFields(newPlayer, ['id', 'name', 'fish', 'isHost', 'isBot', 'avatarColor', 'joinedAt']) &&
+             newPlayer.id == request.auth.uid &&
+             newPlayer.name is string && newPlayer.name.size() >= 1 && newPlayer.name.size() <= 30 &&
+             newPlayer.fish == 0 &&
+             newPlayer.isHost == false &&
+             (!('isBot' in newPlayer) || newPlayer.isBot == false) &&
+             newPlayer.avatarColor is string && newPlayer.avatarColor.size() >= 1 && newPlayer.avatarColor.size() <= 32 &&
+             newPlayer.joinedAt is int && newPlayer.joinedAt > 0;
+    }
+
+    // Validate an authenticated player removing only themselves from a room without tampering with remaining players
+    function isLeavingRoom() {
+      let prevPlayers = resource.data.players;
+      let nextPlayers = request.resource.data.players;
+      let uid = request.auth.uid;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'updatedAt']) &&
+             nextPlayers.size() == prevPlayers.size() - 1 &&
+             nextPlayers.size() >= 1 &&
+             (
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 0, uid) ||
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 1, uid) ||
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 2, uid) ||
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 3, uid) ||
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 4, uid) ||
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 5, uid) ||
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 6, uid) ||
+               isRemovingPlayerAt(prevPlayers, nextPlayers, 7, uid)
+             );
+    }
+
+    // Validate a participant submitting only their own answer during the answering phase
+    function isSubmittingOwnAnswer() {
+      let uid = request.auth.uid;
+      let prevRound = resource.data.currentRound;
+      let nextRound = request.resource.data.currentRound;
+      let answer = nextRound.answers[uid];
+      return resource.data.phase == 'answering' &&
+             request.resource.data.phase == 'answering' &&
+             isPlayerInList(resource.data.players, uid) &&
+             prevRound != null &&
+             nextRound != null &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentRound', 'updatedAt']) &&
+             nextRound.diff(prevRound).affectedKeys().hasOnly(['answers']) &&
+             nextRound.answers.diff(prevRound.answers).affectedKeys().hasOnly([uid]) &&
+             answer is map &&
+             hasRequiredFields(answer, ['playerId', 'rawText', 'submittedAt']) &&
+             hasOnlyAllowedFields(answer, ['playerId', 'rawText', 'submittedAt']) &&
+             answer.playerId == uid &&
+             answer.rawText is string && answer.rawText.size() >= 1 && answer.rawText.size() <= 200 &&
+             answer.submittedAt is int && answer.submittedAt > 0;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /rooms/{roomCode} {
+      // Any authenticated user can fetch/listen to a specific room by its code
+      allow get: if isAuthenticated() && isValidRoomCode(roomCode);
+
+      // Deny collection listing so room codes cannot be enumerated/scraped
+      allow list: if false;
+
+      // Any authenticated user can create a new room as host in the lobby phase
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidRoom(request.resource.data, roomCode) &&
+                       request.resource.data.hostId == request.auth.uid &&
+                       request.resource.data.phase == 'lobby' &&
+                       request.resource.data.currentRound == null &&
+                       request.resource.data.usedCardIds.size() == 0 &&
+                       request.resource.data.history.size() == 0;
+
+      // Host, current round reader, joining lobby players, leaving players, or players submitting their own answer
+      allow update: if isAuthenticated() &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['code', 'hostId', 'createdAt']) &&
+                       isValidRoom(request.resource.data, roomCode) &&
+                       (
+                         isHost() ||
+                         (isReader() && areImmutableFieldsUnchanged(['config'])) ||
+                         isJoiningLobby() ||
+                         isLeavingRoom() ||
+                         isSubmittingOwnAnswer()
+                       );
+
+      // Only the room host can delete the room
+      allow delete: if isHost();
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
