@@ -44,7 +44,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-3 sm:px-6 py-8 sm:py-12">
+    <div className="safe-screen sm:px-6 py-6 sm:py-12 flex flex-col items-center justify-center">
       <motion.div
         initial={{ opacity: 0, y: 18, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -53,7 +53,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       >
         {/* Logo Header matching the original box */}
         <div className="text-center mb-6 sm:mb-7 select-none">
-          <h1 className="title-fluxo text-5xl sm:text-6xl font-bold leading-[0.94] -rotate-2">
+          <h1 className="title-fluxo title-fluid-lg font-bold leading-[0.94] -rotate-2">
             SEGUE
             <br />
             O FLUXO

@@ -14,7 +14,7 @@ export const NotFoundScreen: React.FC<NotFoundScreenProps> = ({
   onGoHome,
 }) => {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-3 sm:px-6 py-8 sm:py-12">
+    <div className="safe-screen sm:px-6 py-6 sm:py-12 flex flex-col items-center justify-center">
       <motion.div
         initial={{ opacity: 0, y: 18, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}

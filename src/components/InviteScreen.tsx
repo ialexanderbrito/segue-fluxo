@@ -35,7 +35,7 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-3 sm:px-6 py-8 sm:py-12">
+    <div className="safe-screen sm:px-6 py-6 sm:py-12 flex flex-col items-center justify-center">
       <motion.div
         initial={{ opacity: 0, y: 18, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -44,7 +44,7 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({
       >
         {/* Logo */}
         <div className="text-center mb-6 select-none">
-          <h1 className="title-fluxo text-4xl sm:text-5xl font-bold leading-[0.94] -rotate-2">
+          <h1 className="title-fluxo title-fluid-md font-bold leading-[0.94] -rotate-2">
             SEGUE
             <br />
             O FLUXO

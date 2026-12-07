@@ -120,7 +120,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   };
 
   return (
-    <div className="min-h-screen px-3 sm:px-6 py-4 sm:py-6 flex flex-col items-center">
+    <div className="safe-screen sm:px-6 py-3 sm:py-6 flex flex-col items-center">
       <div className="w-full max-w-5xl space-y-4 sm:space-y-5">
         {/* Top HUD */}
         <header className="bg-white/90 backdrop-blur-md rounded-3xl p-3.5 sm:p-4 shadow-lg border-2 border-white">

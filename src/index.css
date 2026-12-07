@@ -18,16 +18,39 @@
 }
 
 @layer base {
+  html {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--color-ocean-deep);
     color: var(--color-ink-dark);
-    overflow-x: hidden;
+    overflow-x: clip;
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
   }
+}
+
+.safe-screen {
+  min-height: 100dvh;
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+.title-fluid-lg {
+  font-size: clamp(2.6rem, 9vw, 3.85rem);
+}
+
+.title-fluid-md {
+  font-size: clamp(2.1rem, 7.5vw, 3.1rem);
 }
 
 .font-marker {
