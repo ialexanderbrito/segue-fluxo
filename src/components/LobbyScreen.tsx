@@ -13,6 +13,7 @@ import {
   PlayIcon,
   PlusSignIcon,
   RoboticIcon,
+  Share08Icon,
   TrophyIcon,
   UserGroupIcon,
 } from '@hugeicons/core-free-icons';
@@ -53,6 +54,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [sharedFeedback, setSharedFeedback] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const isPresetTimer = TIMER_PRESETS.some(
     (p) => p.value === room.config.timerSeconds
@@ -72,15 +74,50 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     }
   };
 
+  const getInviteUrl = () => `${window.location.origin}/r/${room.code}`;
+
+  const getShareText = () =>
+    `🐟 Vem jogar Segue o Fluxo comigo!\nEntre na sala ${room.code} pelo link: ${getInviteUrl()}`;
+
   const copyInviteLink = async () => {
     try {
-      const url = `${window.location.origin}/r/${room.code}`;
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(getInviteUrl());
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       // ignore clipboard errors
     }
+  };
+
+  const handleNativeShare = async () => {
+    const url = getInviteUrl();
+    const text = `🐟 Vem jogar Segue o Fluxo comigo! Código da sala: ${room.code}`;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `Segue o Fluxo — Sala ${room.code}`,
+          text,
+          url,
+        });
+        setSharedFeedback(true);
+        setTimeout(() => setSharedFeedback(false), 2000);
+        return;
+      } catch {
+        // user cancelled or unsupported — fallback to copy
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(getShareText());
+      setSharedFeedback(true);
+      setTimeout(() => setSharedFeedback(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const openWhatsAppShare = () => {
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(getShareText())}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
   };
 
   const toggleDeck = (deckId: DeckId) => {
@@ -104,15 +141,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const canStart = room.players.length >= 2;
 
   return (
-    <div className="min-h-screen px-3 sm:px-6 py-5 sm:py-10 flex flex-col items-center">
+    <div className="safe-screen sm:px-6 py-4 sm:py-8 flex flex-col items-center">
       <div className="w-full max-w-5xl">
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-5 sm:mb-6">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-5 sm:mb-6">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onLeave}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white/85 hover:bg-white text-[#002B80] font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-2xl bg-white/85 hover:bg-white text-[#002B80] font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer"
             >
               <HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2.2} />
               Sair
@@ -129,7 +166,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     setTimeout(() => setConfirmDelete(false), 3500);
                   }
                 }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-2xl font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer ${
                   confirmDelete
                     ? 'bg-[#FF3B1D] text-white'
                     : 'bg-white/85 hover:bg-[#FFF4F2] text-[#B81D00]'
@@ -139,32 +176,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 {confirmDelete ? 'Confirmar exclusão?' : 'Excluir Sala'}
               </button>
             )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
             {isDemoMode && (
-              <span className="hidden xs:inline-block px-3 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold">
+              <span className="px-3 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold">
                 Modo Demo
               </span>
             )}
-            <button
-              type="button"
-              onClick={copyInviteLink}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white/90 hover:bg-white text-[#002B80] font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer"
-              title="Copiar link de convite"
-            >
-              <HugeiconsIcon
-                icon={copiedLink ? CheckmarkCircle02Icon : Link01Icon}
-                size={16}
-                strokeWidth={2.2}
-                className={copiedLink ? 'text-emerald-600' : 'text-[#FF3B1D]'}
-              />
-              <span>{copiedLink ? 'Link copiado!' : 'Copiar Link'}</span>
-            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={copyCode}
-              className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-2xl bg-[#002B80] hover:bg-[#003CA8] text-white font-display font-bold shadow-md transition cursor-pointer"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-2xl bg-[#002B80] hover:bg-[#003CA8] text-white font-display font-bold shadow-md transition cursor-pointer"
+              title="Copiar código da sala"
             >
               <span className="text-[11px] uppercase tracking-wider text-[#7CE3F8]">
                 Sala
@@ -178,6 +203,59 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 strokeWidth={2.2}
                 className={copied ? 'text-emerald-400' : 'text-[#7CE3F8]'}
               />
+            </button>
+          </div>
+        </div>
+
+        {/* Share Room Bar */}
+        <div className="mb-5 sm:mb-6 bg-white/90 backdrop-blur-md rounded-3xl p-3.5 sm:p-4 shadow-lg border-2 border-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#0066CC]">
+              Convide seu cardume
+            </p>
+            <p className="text-xs sm:text-sm font-bold text-[#06214D]/75 truncate">
+              Compartilhe o link direto{' '}
+              <span className="font-mono text-[#002B80]">/r/{room.code}</span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleNativeShare}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 sm:px-3.5 py-2 rounded-2xl bg-[#FF3B1D] hover:brightness-105 active:scale-[0.98] text-white font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer"
+              title="Compartilhar convite da sala"
+            >
+              <HugeiconsIcon
+                icon={sharedFeedback ? CheckmarkCircle02Icon : Share08Icon}
+                size={16}
+                strokeWidth={2.2}
+              />
+              <span>{sharedFeedback ? 'Pronto!' : 'Compartilhar'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openWhatsAppShare}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 sm:px-3.5 py-2 rounded-2xl bg-[#25D366] hover:brightness-105 active:scale-[0.98] text-white font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer"
+              title="Enviar convite no WhatsApp"
+            >
+              <span>WhatsApp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={copyInviteLink}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 sm:px-3.5 py-2 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] border border-[#7CE3F8] text-[#002B80] font-bold text-xs sm:text-sm transition cursor-pointer"
+              title="Copiar link de convite"
+            >
+              <HugeiconsIcon
+                icon={copiedLink ? CheckmarkCircle02Icon : Link01Icon}
+                size={16}
+                strokeWidth={2.2}
+                className={copiedLink ? 'text-emerald-600' : 'text-[#0066CC]'}
+              />
+              <span>{copiedLink ? 'Copiado!' : 'Link'}</span>
             </button>
           </div>
         </div>
