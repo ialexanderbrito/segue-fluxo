@@ -11,15 +11,18 @@ service cloud.firestore {
     // Document ID: {roomCode} (4-6 uppercase alphanumeric characters, ^[A-Z0-9]{4,6}$)
     // Fields:
     //   - code: string (required, immutable, matches document ID)
+    //   - mode: string (optional, immutable, enum: 'online' | 'local_tv')
     //   - phase: string (required, enum: 'lobby' | 'answering' | 'comparing' | 'round_result' | 'finished')
     //   - hostId: string (required, immutable, 1..128 chars, equals creator's auth.uid)
+    //   - vipId: string (optional, 0..128 chars, 1st phone player in local_tv mode acting as remote host)
+    //   - password: string (optional, 0..32 chars)
     //   - config: map (required, RoomConfig)
     //       - decks: list (required, 1..3 items)
     //       - winCondition: string (required, enum: 'rounds' | 'fish_limit')
     //       - maxRounds: int (required, 1..50)
     //       - fishLimit: int (required, 1..20)
     //       - timerSeconds: int (required, 0..300)
-    //   - players: list (required, 1..8 Player maps)
+    //   - players: list (required, 1..8 Player maps in online mode, 0..8 in local_tv mode)
     //   - usedCardIds: list (required, 0..200 strings)
     //   - currentRound: map | null (required, RoundState when active, null in lobby)
     //       - number: int (required, 1..100)
@@ -50,6 +53,18 @@ service cloud.firestore {
 
     function isHost() {
       return isAuthenticated() && resource.data.hostId == request.auth.uid;
+    }
+
+    function isVip() {
+      return isAuthenticated() &&
+             'vipId' in resource.data &&
+             resource.data.vipId is string &&
+             resource.data.vipId.size() > 0 &&
+             resource.data.vipId == request.auth.uid;
+    }
+
+    function isLocalTvMode(data) {
+      return 'mode' in data && data.mode == 'local_tv';
     }
 
     function isReader() {
@@ -165,15 +180,20 @@ service cloud.firestore {
                'usedCardIds', 'currentRound', 'history', 'createdAt', 'updatedAt'
              ]) &&
              hasOnlyAllowedFields(data, [
-               'code', 'phase', 'hostId', 'config', 'players',
+               'code', 'mode', 'phase', 'hostId', 'vipId', 'password', 'config', 'players',
                'usedCardIds', 'currentRound', 'history', 'createdAt', 'updatedAt'
              ]) &&
              isValidRoomCode(roomCode) &&
              data.code == roomCode &&
+             (!('mode' in data) || data.mode in ['online', 'local_tv']) &&
              isValidPhase(data.phase) &&
              data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+             (!('vipId' in data) || (data.vipId is string && data.vipId.size() <= 128)) &&
+             (!('password' in data) || (data.password is string && data.password.size() <= 32)) &&
              isValidConfig(data.config) &&
-             data.players is list && data.players.size() >= 1 && data.players.size() <= 8 &&
+             data.players is list &&
+             data.players.size() <= 8 &&
+             (isLocalTvMode(data) || data.players.size() >= 1) &&
              data.usedCardIds is list && data.usedCardIds.size() <= 200 &&
              isValidRound(data.currentRound) &&
              data.history is list && data.history.size() <= 100 &&
@@ -181,15 +201,25 @@ service cloud.firestore {
              data.updatedAt is int && data.updatedAt >= data.createdAt;
     }
 
-    // Validate a new player joining a room in the lobby phase without tampering with existing players
+    // Validate a new player joining a room in the lobby phase without tampering with existing players.
+    // In local_tv mode, the 1st player to join becomes the remote VIP host (vipId + isHost: true).
     function isJoiningLobby() {
       let prevPlayers = resource.data.players;
       let prevCount = prevPlayers.size();
       let nextPlayers = request.resource.data.players;
       let newPlayer = nextPlayers[prevCount];
+      let isFirstTvPlayer = isLocalTvMode(resource.data) && prevCount == 0;
       return resource.data.phase == 'lobby' &&
              request.resource.data.phase == 'lobby' &&
-             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'updatedAt']) &&
+             (
+               isFirstTvPlayer
+                 ? (
+                     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'vipId', 'updatedAt']) &&
+                     'vipId' in request.resource.data &&
+                     request.resource.data.vipId == request.auth.uid
+                   )
+                 : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'updatedAt'])
+             ) &&
              nextPlayers.size() == prevCount + 1 &&
              nextPlayers.size() <= 8 &&
              !isPlayerInList(prevPlayers, request.auth.uid) &&
@@ -200,7 +230,7 @@ service cloud.firestore {
              newPlayer.id == request.auth.uid &&
              newPlayer.name is string && newPlayer.name.size() >= 1 && newPlayer.name.size() <= 30 &&
              newPlayer.fish == 0 &&
-             newPlayer.isHost == false &&
+             newPlayer.isHost == isFirstTvPlayer &&
              (!('isBot' in newPlayer) || newPlayer.isBot == false) &&
              newPlayer.avatarColor is string && newPlayer.avatarColor.size() >= 1 && newPlayer.avatarColor.size() <= 32 &&
              newPlayer.joinedAt is int && newPlayer.joinedAt > 0;
@@ -213,7 +243,7 @@ service cloud.firestore {
       let uid = request.auth.uid;
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'updatedAt']) &&
              nextPlayers.size() == prevPlayers.size() - 1 &&
-             nextPlayers.size() >= 1 &&
+             (isLocalTvMode(resource.data) || nextPlayers.size() >= 1) &&
              (
                isRemovingPlayerAt(prevPlayers, nextPlayers, 0, uid) ||
                isRemovingPlayerAt(prevPlayers, nextPlayers, 1, uid) ||
@@ -269,14 +299,15 @@ service cloud.firestore {
                        request.resource.data.usedCardIds.size() == 0 &&
                        request.resource.data.history.size() == 0;
 
-      // Host, current round reader, joining lobby players, leaving players, or players submitting their own answer
+      // Host, VIP (local_tv remote host), current round reader, joining lobby players, leaving players, or players submitting their own answer
       allow update: if isAuthenticated() &&
                        uidNotModified() &&
-                       areImmutableFieldsUnchanged(['code', 'hostId', 'createdAt']) &&
+                       areImmutableFieldsUnchanged(['code', 'hostId', 'mode', 'createdAt']) &&
                        isValidRoom(request.resource.data, roomCode) &&
                        (
                          isHost() ||
-                         (isReader() && areImmutableFieldsUnchanged(['config'])) ||
+                         isVip() ||
+                         (isReader() && areImmutableFieldsUnchanged(['config', 'vipId', 'password'])) ||
                          isJoiningLobby() ||
                          isLeavingRoom() ||
                          isSubmittingOwnAnswer()

@@ -1,5 +1,7 @@
 export type DeckId = 'classico' | 'isso_ou_aquilo' | 'mais18';
 
+export type RoomMode = 'online' | 'local_tv';
+
 export type GamePhase =
   | 'lobby'
   | 'answering'
@@ -68,8 +70,11 @@ export interface RoundState {
 
 export interface RoomState {
   code: string;
+  mode?: RoomMode;
+  password?: string;
   phase: GamePhase;
   hostId: string;
+  vipId?: string;
   config: RoomConfig;
   players: Player[];
   usedCardIds: string[];

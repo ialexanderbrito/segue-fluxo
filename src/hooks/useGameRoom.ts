@@ -60,9 +60,11 @@ function pickBotAnswer(card: RoundState['card']): string {
 export function useGameRoom() {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [playerId, setPlayerId] = useState<string>('');
+  const [isTvDisplay, setIsTvDisplay] = useState<boolean>(false);
   const [isDemoMode, setIsDemoMode] = useState<boolean>(!isFirebaseConfigured);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [passwordRequired, setPasswordRequired] = useState<boolean>(false);
 
   const unsubRef = useRef<(() => void) | null>(null);
 
@@ -110,8 +112,9 @@ export function useGameRoom() {
 
   // Criar sala (Online ou Demo)
   const createRoom = useCallback(
-    async (playerName: string, forceDemo = false) => {
+    async (playerName: string, forceDemo = false, password = '') => {
       setError(null);
+      setPasswordRequired(false);
       setLoading(true);
       const useDemo = forceDemo || !isFirebaseConfigured;
       setIsDemoMode(useDemo);
@@ -150,8 +153,11 @@ export function useGameRoom() {
           }
         }
 
+        const cleanPassword = password.trim().slice(0, 32);
         const newRoom: RoomState = {
           code,
+          mode: 'online',
+          ...(cleanPassword ? { password: cleanPassword } : {}),
           phase: 'lobby',
           hostId: uid,
           config: { ...DEFAULT_CONFIG },
@@ -163,6 +169,7 @@ export function useGameRoom() {
           updatedAt: now,
         };
 
+        setIsTvDisplay(false);
         if (useDemo) {
           setRoom(newRoom);
         } else {
@@ -179,9 +186,87 @@ export function useGameRoom() {
     [subscribeToRoom]
   );
 
+  // Criar sala Presencial (Telão / TV): a TV é o hostId e o 1º celular que entrar vira vipId
+  const createTvRoom = useCallback(async () => {
+    setError(null);
+    if (!isFirebaseConfigured || !db) {
+      setError(
+        'Configure o Firebase no .env.local para usar o Modo Presencial (Telão + Celulares).'
+      );
+      return;
+    }
+
+    setLoading(true);
+    setIsDemoMode(false);
+    try {
+      const uid = await ensureAnonymousAuth();
+      const code = generateRoomCode();
+      const now = Date.now();
+
+      const newRoom: RoomState = {
+        code,
+        mode: 'local_tv',
+        phase: 'lobby',
+        hostId: uid,
+        vipId: '',
+        config: { ...DEFAULT_CONFIG },
+        players: [],
+        usedCardIds: [],
+        currentRound: null,
+        history: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setPlayerId(uid);
+      setIsTvDisplay(true);
+      await setDoc(doc(db, 'rooms', code), newRoom);
+      subscribeToRoom(code);
+    } catch (err) {
+      console.error(err);
+      setError('Não foi possível abrir o Telão. Verifique sua conexão.');
+    } finally {
+      setLoading(false);
+    }
+  }, [subscribeToRoom]);
+
+  // Conectar um Telão / TV a uma sala existente (ex: via rota /tv/CODIGO)
+  const connectTvRoom = useCallback(
+    async (roomCode: string) => {
+      setError(null);
+      if (!isFirebaseConfigured || !db) {
+        setError('Firebase não configurado no .env.local.');
+        return;
+      }
+
+      setLoading(true);
+      setIsDemoMode(false);
+      try {
+        const code = roomCode.trim().toUpperCase();
+        const uid = await ensureAnonymousAuth();
+        const ref = doc(db, 'rooms', code);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          setError(`Sala "${code}" não encontrada.`);
+          setLoading(false);
+          return;
+        }
+        setPlayerId(uid);
+        setIsTvDisplay(true);
+        subscribeToRoom(code);
+      } catch (err) {
+        console.error(err);
+        setError('Erro ao conectar o Telão à sala.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [subscribeToRoom]
+  );
+
   // Entrar em sala existente (Firebase Online)
   const joinRoom = useCallback(
-    async (roomCode: string, playerName: string) => {
+    async (roomCode: string, playerName: string, password = '') => {
       setError(null);
       if (!isFirebaseConfigured || !db) {
         setError(
@@ -200,6 +285,7 @@ export function useGameRoom() {
         const ref = doc(db, 'rooms', code);
         const snap = await getDoc(ref);
         if (!snap.exists()) {
+          setPasswordRequired(false);
           setError(`Sala "${code}" não encontrada.`);
           setLoading(false);
           return;
@@ -209,6 +295,22 @@ export function useGameRoom() {
         const alreadyIn = data.players.some((p) => p.id === uid);
 
         if (!alreadyIn) {
+          if (data.password && data.password.trim().length > 0) {
+            setPasswordRequired(true);
+            if (!password.trim()) {
+              setError(
+                'Esta sala é protegida por senha. Digite a senha para entrar.'
+              );
+              setLoading(false);
+              return;
+            }
+            if (password.trim() !== data.password) {
+              setError('Senha incorreta. Verifique com o Host da sala.');
+              setLoading(false);
+              return;
+            }
+          }
+
           if (data.players.length >= 8) {
             setError('Esta sala já está cheia (máximo de 8 jogadores).');
             setLoading(false);
@@ -220,21 +322,28 @@ export function useGameRoom() {
             return;
           }
 
+          const becomesVip =
+            data.mode === 'local_tv' &&
+            (!data.vipId || data.players.length === 0);
+
           const newPlayer: Player = {
             id: uid,
             name: playerName.trim() || `Jogador ${data.players.length + 1}`,
             fish: 0,
-            isHost: false,
+            isHost: becomesVip,
             avatarColor: AVATAR_COLORS[data.players.length % AVATAR_COLORS.length],
             joinedAt: Date.now(),
           };
 
           await updateDoc(ref, {
             players: [...data.players, newPlayer],
+            ...(becomesVip ? { vipId: uid } : {}),
             updatedAt: Date.now(),
           });
         }
 
+        setPasswordRequired(false);
+        setIsTvDisplay(false);
         subscribeToRoom(code);
       } catch (err) {
         console.error(err);
@@ -249,16 +358,23 @@ export function useGameRoom() {
   const leaveRoom = useCallback(async () => {
     const currentRoom = room;
     const uid = playerId;
+    const wasTv = isTvDisplay;
     unsubRef.current?.();
     unsubRef.current = null;
     setRoom(null);
+    setIsTvDisplay(false);
     setError(null);
+    setPasswordRequired(false);
 
-    if (!isDemoMode && db && currentRoom && uid) {
+    if (!wasTv && !isDemoMode && db && currentRoom && uid) {
       try {
         const ref = doc(db, 'rooms', currentRoom.code);
         const remaining = currentRoom.players.filter((p) => p.id !== uid);
-        if (remaining.length === 0 && currentRoom.hostId === uid) {
+        if (
+          remaining.length === 0 &&
+          currentRoom.hostId === uid &&
+          currentRoom.mode !== 'local_tv'
+        ) {
           await deleteDoc(ref);
         } else if (remaining.length !== currentRoom.players.length) {
           await updateDoc(ref, {
@@ -270,7 +386,7 @@ export function useGameRoom() {
         console.error(err);
       }
     }
-  }, [room, playerId, isDemoMode]);
+  }, [room, playerId, isDemoMode, isTvDisplay]);
 
   const deleteRoom = useCallback(async () => {
     if (!room) return;
@@ -278,7 +394,9 @@ export function useGameRoom() {
     unsubRef.current?.();
     unsubRef.current = null;
     setRoom(null);
+    setIsTvDisplay(false);
     setError(null);
+    setPasswordRequired(false);
     if (!isDemoMode && db) {
       try {
         await deleteDoc(doc(db, 'rooms', code));
@@ -564,9 +682,16 @@ export function useGameRoom() {
   }, [room, persistRoom]);
 
   const currentPlayer = room?.players.find((p) => p.id === playerId) ?? null;
-  const isHost = Boolean(room && currentPlayer && room.hostId === currentPlayer.id);
+  const isHost = Boolean(
+    room &&
+      currentPlayer &&
+      (room.hostId === currentPlayer.id || room.vipId === currentPlayer.id)
+  );
   const isReader = Boolean(
     room?.currentRound && currentPlayer && room.currentRound.readerId === currentPlayer.id
+  );
+  const isTvHost = Boolean(
+    room && isTvDisplay && playerId && room.hostId === playerId
   );
 
   return {
@@ -575,11 +700,16 @@ export function useGameRoom() {
     currentPlayer,
     isHost,
     isReader,
+    isTvDisplay,
+    isTvHost,
     isDemoMode,
     isFirebaseConfigured,
     loading,
     error,
+    passwordRequired,
     createRoom,
+    createTvRoom,
+    connectTvRoom,
     joinRoom,
     leaveRoom,
     deleteRoom,
