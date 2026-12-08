@@ -16,6 +16,7 @@ import {
   SentIcon,
   TrophyIcon,
   ViewIcon,
+  ViewOffSlashIcon,
 } from '@hugeicons/core-free-icons';
 import { DECK_METADATA } from '../data/decks';
 import type { RoomState } from '../types/game';
@@ -56,6 +57,18 @@ export const GameTable: React.FC<GameTableProps> = ({
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(room.config.timerSeconds);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [streamerMode, setStreamerMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('segue-fluxo:streamer-mode') === 'true';
+  });
+
+  const toggleStreamerMode = () => {
+    setStreamerMode((prev) => {
+      const next = !prev;
+      window.localStorage.setItem('segue-fluxo:streamer-mode', String(next));
+      return next;
+    });
+  };
 
   const round = room.currentRound;
   const canModerate = isHost || isReader;
@@ -143,6 +156,29 @@ export const GameTable: React.FC<GameTableProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleStreamerMode}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                  streamerMode
+                    ? 'bg-purple-600 text-white shadow-sm'
+                    : 'bg-[#ECFBFF] hover:bg-[#DDF7FC] text-[#002B80]'
+                }`}
+                title={
+                  streamerMode
+                    ? 'Modo Streamer ativo (sua resposta fica oculta ao digitar)'
+                    : 'Ativar Modo Streamer (oculta o que você digita ao compartilhar tela)'
+                }
+              >
+                <HugeiconsIcon
+                  icon={streamerMode ? ViewOffSlashIcon : ViewIcon}
+                  size={15}
+                  strokeWidth={2.2}
+                />
+                <span className="hidden sm:inline">
+                  {streamerMode ? 'Streamer ON' : 'Streamer'}
+                </span>
+              </button>
               {room.phase === 'answering' && room.config.timerSeconds > 0 && (
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-xs font-extrabold ${
@@ -321,8 +357,19 @@ export const GameTable: React.FC<GameTableProps> = ({
                         </div>
                       ) : (
                         <>
+                          {streamerMode && (
+                            <p className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-800 text-[11px] font-extrabold">
+                              <HugeiconsIcon
+                                icon={ViewOffSlashIcon}
+                                size={13}
+                                strokeWidth={2.4}
+                              />
+                              Modo Streamer ativo — resposta oculta na tela
+                            </p>
+                          )}
                           <input
-                            type="text"
+                            type={streamerMode ? 'password' : 'text'}
+                            autoComplete="off"
                             maxLength={48}
                             autoFocus
                             value={draft}
@@ -352,10 +399,12 @@ export const GameTable: React.FC<GameTableProps> = ({
                         Lousa virada!
                       </span>
                       <p className="font-marker text-2xl sm:text-3xl text-[#002B80]">
-                        “{myAnswer.rawText}”
+                        {streamerMode ? '••••••••' : `“${myAnswer.rawText}”`}
                       </p>
                       <p className="text-xs font-bold text-[#06214D]/60">
-                        Aguardando o restante do cardume responder...
+                        {streamerMode
+                          ? 'Oculta pelo Modo Streamer até todas as lousas serem reveladas...'
+                          : 'Aguardando o restante do cardume responder...'}
                       </p>
                     </div>
                   )}
