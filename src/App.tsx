@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OceanBackground } from './components/OceanBackground';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { HomeScreen } from './components/HomeScreen';
@@ -7,11 +7,14 @@ import { NotFoundScreen } from './components/NotFoundScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameTable } from './components/GameTable';
+import { TvScreen } from './components/TvScreen';
+import { PhoneController } from './components/PhoneController';
 import { useGameRoom } from './hooks/useGameRoom';
 
 type AppRoute =
   | { type: 'home' }
   | { type: 'invite'; code: string }
+  | { type: 'tv'; code: string }
   | { type: 'not-found'; pathname: string };
 
 function parseRoute(pathname: string): AppRoute {
@@ -24,6 +27,11 @@ function parseRoute(pathname: string): AppRoute {
     return { type: 'invite', code: inviteMatch[1].toUpperCase() };
   }
 
+  const tvMatch = pathname.match(/^\/tv\/([A-Za-z0-9]{4,6})\/?$/);
+  if (tvMatch) {
+    return { type: 'tv', code: tvMatch[1].toUpperCase() };
+  }
+
   return { type: 'not-found', pathname };
 }
 
@@ -33,11 +41,16 @@ export function App() {
     playerId,
     isHost,
     isReader,
+    isTvDisplay,
+    isTvHost,
     isDemoMode,
     isFirebaseConfigured,
     loading,
     error,
+    passwordRequired,
     createRoom,
+    createTvRoom,
+    connectTvRoom,
     joinRoom,
     leaveRoom,
     deleteRoom,
@@ -73,26 +86,44 @@ export function App() {
   };
 
   const handleLeaveRoom = async () => {
-    await leaveRoom();
     navigateToHome();
+    await leaveRoom();
   };
 
   const handleDeleteRoom = async () => {
-    await deleteRoom();
     navigateToHome();
+    await deleteRoom();
   };
 
-  // Mantém a URL sincronizada com /r/CODIGO quando está em uma sala
+  // Mantém a URL sincronizada com /r/CODIGO ou /tv/CODIGO quando está em uma sala
   useEffect(() => {
     if (room?.code) {
-      const targetPath = `/r/${room.code}`;
+      const targetPath = isTvDisplay ? `/tv/${room.code}` : `/r/${room.code}`;
       if (window.location.pathname !== targetPath) {
         window.history.replaceState(null, '', targetPath);
       }
     }
-  }, [room?.code]);
+  }, [room?.code, isTvDisplay]);
 
   const route = parseRoute(pathname);
+  const autoConnectTvCodeRef = useRef<string | null>(null);
+
+  // Auto-conecta ao Telão se o usuário abrir diretamente /tv/CODIGO (apenas uma vez por código)
+  useEffect(() => {
+    if (route.type !== 'tv') {
+      autoConnectTvCodeRef.current = null;
+      return;
+    }
+    if (
+      !room &&
+      !loading &&
+      !error &&
+      autoConnectTvCodeRef.current !== route.code
+    ) {
+      autoConnectTvCodeRef.current = route.code;
+      connectTvRoom(route.code);
+    }
+  }, [room, loading, error, route, connectTvRoom]);
 
   return (
     <>
@@ -116,6 +147,7 @@ export function App() {
             isFirebaseConfigured={isFirebaseConfigured}
             loading={loading}
             error={error}
+            passwordRequired={passwordRequired}
             onJoinRoom={joinRoom}
             onBackHome={navigateToHome}
           />
@@ -126,10 +158,23 @@ export function App() {
             isFirebaseConfigured={isFirebaseConfigured}
             loading={loading}
             error={error}
+            passwordRequired={passwordRequired}
             onCreateRoom={createRoom}
+            onCreateTvRoom={createTvRoom}
             onJoinRoom={joinRoom}
           />
         )
+      ) : isTvDisplay ? (
+        <TvScreen
+          room={room}
+          isTvHost={isTvHost}
+          onStartGame={startNextRound}
+          onRevealAnswers={revealAnswers}
+          onConfirmScoring={confirmRoundScoring}
+          onNextRound={startNextRound}
+          onRestart={restartGame}
+          onCloseTv={isTvHost ? handleDeleteRoom : handleLeaveRoom}
+        />
       ) : room.phase === 'lobby' ? (
         <LobbyScreen
           room={room}
@@ -141,6 +186,17 @@ export function App() {
           onStartGame={startNextRound}
           onLeave={handleLeaveRoom}
           onDeleteRoom={handleDeleteRoom}
+        />
+      ) : room.mode === 'local_tv' && !(isHost && room.phase === 'comparing') ? (
+        <PhoneController
+          room={room}
+          playerId={playerId}
+          isHost={isHost}
+          onSubmitAnswer={submitAnswer}
+          onRevealAnswers={revealAnswers}
+          onNextRound={startNextRound}
+          onRestart={restartGame}
+          onLeave={handleLeaveRoom}
         />
       ) : (
         <GameTable

@@ -10,6 +10,7 @@ import {
   Delete02Icon,
   Layers01Icon,
   Link01Icon,
+  LockPasswordIcon,
   PlayIcon,
   PlusSignIcon,
   RoboticIcon,
@@ -180,6 +181,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             {isDemoMode && (
               <span className="px-3 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold">
                 Modo Demo
+              </span>
+            )}
+
+            {room.password && (
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#ECFBFF] border border-[#7CE3F8] text-[#002B80] text-xs font-extrabold"
+                title="Sala protegida por senha"
+              >
+                <HugeiconsIcon
+                  icon={LockPasswordIcon}
+                  size={14}
+                  strokeWidth={2.3}
+                  className="text-[#0066CC]"
+                />
+                Sala com senha
               </span>
             )}
           </div>

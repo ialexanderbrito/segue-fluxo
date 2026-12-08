@@ -5,8 +5,10 @@ import {
   AddCircleIcon,
   Cancel01Icon,
   HelpCircleIcon,
+  LockPasswordIcon,
   Login01Icon,
   SparklesIcon,
+  Tv01Icon,
   UserGroupIcon,
 } from '@hugeicons/core-free-icons';
 import { FishToken } from './FishToken';
@@ -16,8 +18,10 @@ interface HomeScreenProps {
   isFirebaseConfigured: boolean;
   loading: boolean;
   error: string | null;
-  onCreateRoom: (name: string, forceDemo?: boolean) => void;
-  onJoinRoom: (code: string, name: string) => void;
+  passwordRequired?: boolean;
+  onCreateRoom: (name: string, forceDemo?: boolean, password?: string) => void;
+  onCreateTvRoom: () => void;
+  onJoinRoom: (code: string, name: string, password?: string) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -25,22 +29,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   isFirebaseConfigured,
   loading,
   error,
+  passwordRequired = false,
   onCreateRoom,
+  onCreateTvRoom,
   onJoinRoom,
 }) => {
   const [name, setName] = useState('');
   const [joinCode, setJoinCode] = useState(initialCode);
+  const [useCreatePassword, setUseCreatePassword] = useState(false);
+  const [createPassword, setCreatePassword] = useState('');
+  const [joinPassword, setJoinPassword] = useState('');
   const [showRules, setShowRules] = useState(false);
 
   const handleCreateOnline = (e: React.FormEvent) => {
     e.preventDefault();
-    onCreateRoom(name || 'Jogador 1', false);
+    onCreateRoom(
+      name || 'Jogador 1',
+      false,
+      useCreatePassword ? createPassword : ''
+    );
   };
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinCode.trim()) return;
-    onJoinRoom(joinCode, name || 'Jogador');
+    onJoinRoom(joinCode, name || 'Jogador', joinPassword);
   };
 
   return (
@@ -100,7 +113,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           )}
 
           {/* Primary Action */}
-          <form onSubmit={handleCreateOnline}>
+          <form onSubmit={handleCreateOnline} className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setUseCreatePassword((prev) => !prev);
+                  if (useCreatePassword) setCreatePassword('');
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0066CC] hover:text-[#002B80] transition cursor-pointer"
+              >
+                <HugeiconsIcon
+                  icon={LockPasswordIcon}
+                  size={14}
+                  strokeWidth={2.3}
+                />
+                {useCreatePassword
+                  ? 'Remover senha da sala'
+                  : 'Proteger sala com senha (opcional)'}
+              </button>
+            </div>
+
+            {useCreatePassword && (
+              <input
+                type="password"
+                maxLength={32}
+                value={createPassword}
+                onChange={(e) => setCreatePassword(e.target.value)}
+                placeholder="Digite uma senha para a sala..."
+                className="w-full px-4 py-2.5 rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] focus:border-[#0066CC] focus:outline-none text-[#06214D] font-bold text-sm placeholder:text-[#06214D]/40 transition"
+              />
+            )}
+
             <button
               type="submit"
               disabled={loading || !isFirebaseConfigured}
@@ -111,6 +155,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
           </form>
 
+          {/* Modo Presencial (Telão / TV) */}
+          <button
+            type="button"
+            disabled={loading || !isFirebaseConfigured}
+            onClick={onCreateTvRoom}
+            className="mt-3 w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] active:scale-[0.98] text-[#002B80] border-2 border-[#7CE3F8] font-display font-bold text-sm sm:text-base transition cursor-pointer disabled:opacity-60"
+          >
+            <HugeiconsIcon icon={Tv01Icon} size={20} strokeWidth={2.2} className="text-[#0066CC]" />
+            <span>Jogar na TV / Presencial</span>
+            <span className="px-2 py-0.5 rounded-full bg-[#FFE600] text-[#002B80] text-[10px] font-extrabold uppercase tracking-wider">
+              Telão
+            </span>
+          </button>
+
           {/* Join Room Divider */}
           <div className="my-5 flex items-center gap-3">
             <div className="h-px flex-1 bg-[#7CE3F8]" />
@@ -120,23 +178,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div className="h-px flex-1 bg-[#7CE3F8]" />
           </div>
 
-          <form onSubmit={handleJoin} className="flex flex-col xs:flex-row sm:flex-row gap-2">
-            <input
-              type="text"
-              maxLength={6}
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder="CÓDIGO"
-              className="w-full sm:w-36 px-4 py-3 rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] focus:border-[#0066CC] focus:outline-none text-center font-display font-bold text-lg tracking-widest text-[#002B80] uppercase placeholder:text-[#06214D]/35"
-            />
-            <button
-              type="submit"
-              disabled={loading || !joinCode.trim()}
-              className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#002B80] hover:bg-[#003CA8] active:scale-[0.98] text-white font-display font-bold text-base shadow-[0_4px_0_#001747] transition cursor-pointer disabled:opacity-45"
-            >
-              <HugeiconsIcon icon={Login01Icon} size={18} strokeWidth={2.2} />
-              Entrar
-            </button>
+          <form onSubmit={handleJoin} className="space-y-2.5">
+            <div className="flex flex-col xs:flex-row sm:flex-row gap-2">
+              <input
+                type="text"
+                maxLength={6}
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                placeholder="CÓDIGO"
+                className="w-full sm:w-36 px-4 py-3 rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] focus:border-[#0066CC] focus:outline-none text-center font-display font-bold text-lg tracking-widest text-[#002B80] uppercase placeholder:text-[#06214D]/35"
+              />
+              <button
+                type="submit"
+                disabled={loading || !joinCode.trim()}
+                className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#002B80] hover:bg-[#003CA8] active:scale-[0.98] text-white font-display font-bold text-base shadow-[0_4px_0_#001747] transition cursor-pointer disabled:opacity-45"
+              >
+                <HugeiconsIcon icon={Login01Icon} size={18} strokeWidth={2.2} />
+                Entrar
+              </button>
+            </div>
+            {passwordRequired && (
+              <input
+                type="password"
+                maxLength={32}
+                autoFocus
+                value={joinPassword}
+                onChange={(e) => setJoinPassword(e.target.value)}
+                placeholder="Senha da sala..."
+                className="w-full px-4 py-2.5 rounded-2xl bg-[#FFF5F2] border-2 border-[#FF5630]/60 focus:border-[#FF3B1D] focus:outline-none text-[#06214D] font-bold text-sm placeholder:text-[#06214D]/45 transition"
+              />
+            )}
           </form>
 
           {/* Footer */}

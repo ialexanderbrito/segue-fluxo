@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   ArrowLeft01Icon,
+  LockPasswordIcon,
   Login01Icon,
   SparklesIcon,
   UserGroupIcon,
@@ -14,7 +15,8 @@ interface InviteScreenProps {
   isFirebaseConfigured: boolean;
   loading: boolean;
   error: string | null;
-  onJoinRoom: (code: string, name: string) => void;
+  passwordRequired?: boolean;
+  onJoinRoom: (code: string, name: string, password?: string) => void;
   onBackHome: () => void;
 }
 
@@ -23,15 +25,17 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({
   isFirebaseConfigured,
   loading,
   error,
+  passwordRequired = false,
   onJoinRoom,
   onBackHome,
 }) => {
   const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isFirebaseConfigured || loading) return;
-    onJoinRoom(roomCode, name.trim() || 'Jogador');
+    onJoinRoom(roomCode, name.trim() || 'Jogador', password);
   };
 
   return (
@@ -105,6 +109,32 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({
                 className="w-full px-4 py-3 rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] focus:border-[#0066CC] focus:outline-none text-[#06214D] font-bold text-sm sm:text-base placeholder:text-[#06214D]/40 transition"
               />
             </div>
+
+            {passwordRequired && (
+              <div>
+                <label
+                  htmlFor="invite-room-password"
+                  className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#B81D00] mb-1.5"
+                >
+                  <HugeiconsIcon
+                    icon={LockPasswordIcon}
+                    size={14}
+                    strokeWidth={2.3}
+                  />
+                  Senha da Sala
+                </label>
+                <input
+                  id="invite-room-password"
+                  type="password"
+                  autoFocus
+                  maxLength={32}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Digite a senha informada pelo Host..."
+                  className="w-full px-4 py-3 rounded-2xl bg-[#FFF5F2] border-2 border-[#FF5630]/60 focus:border-[#FF3B1D] focus:outline-none text-[#06214D] font-bold text-sm sm:text-base placeholder:text-[#06214D]/40 transition"
+                />
+              </div>
+            )}
 
             <button
               type="submit"
