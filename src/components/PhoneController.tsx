@@ -19,7 +19,9 @@ interface PhoneControllerProps {
   room: RoomState;
   playerId: string;
   isHost: boolean;
-  onSubmitAnswer: (text: string) => void;
+  isSubmittingAnswer?: boolean;
+  answerError?: string | null;
+  onSubmitAnswer: (text: string) => Promise<void> | void;
   onRevealAnswers: () => void;
   onNextRound: () => void;
   onRestart: () => void;
@@ -30,6 +32,8 @@ export const PhoneController: React.FC<PhoneControllerProps> = ({
   room,
   playerId,
   isHost,
+  isSubmittingAnswer = false,
+  answerError = null,
   onSubmitAnswer,
   onRevealAnswers,
   onNextRound,
@@ -53,8 +57,8 @@ export const PhoneController: React.FC<PhoneControllerProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim()) return;
-    onSubmitAnswer(draft);
+    if (!draft.trim() || isSubmittingAnswer) return;
+    void onSubmitAnswer(draft);
   };
 
   return (
@@ -126,8 +130,9 @@ export const PhoneController: React.FC<PhoneControllerProps> = ({
                   <button
                     key={option}
                     type="button"
-                    onClick={() => onSubmitAnswer(option)}
-                    className="w-full py-4 px-5 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] active:scale-[0.98] border-2 border-[#7CE3F8] font-display font-bold text-lg text-[#002B80] transition cursor-pointer"
+                    disabled={isSubmittingAnswer}
+                    onClick={() => void onSubmitAnswer(option)}
+                    className="w-full py-4 px-5 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] active:scale-[0.98] border-2 border-[#7CE3F8] font-display font-bold text-lg text-[#002B80] transition cursor-pointer disabled:opacity-45"
                   >
                     {option}
                   </button>
@@ -146,13 +151,22 @@ export const PhoneController: React.FC<PhoneControllerProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={!draft.trim()}
+                  disabled={!draft.trim() || isSubmittingAnswer}
                   className="w-full flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl bg-gradient-to-b from-[#FF5630] to-[#FF3B1D] text-white font-display font-bold text-lg shadow-[0_4px_0_#B81D00] transition cursor-pointer disabled:opacity-45"
                 >
                   <HugeiconsIcon icon={SentIcon} size={18} strokeWidth={2.2} />
-                  Enviar Resposta
+                  {isSubmittingAnswer ? 'Enviando...' : 'Enviar Resposta'}
                 </button>
               </form>
+            )}
+
+            {answerError && (
+              <p
+                role="alert"
+                className="mt-3 text-sm font-bold text-[#B81D00] bg-[#FFF5F2] border-2 border-[#FF5630]/40 rounded-2xl px-4 py-3"
+              >
+                {answerError}
+              </p>
             )}
           </motion.div>
         ) : (

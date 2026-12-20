@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   deleteDoc,
   doc,
+  FieldPath,
   getDoc,
   onSnapshot,
+  runTransaction,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
@@ -18,7 +20,9 @@ import {
   splitPlayerFromGroup,
 } from '../lib/gameEngine';
 import type {
+  GamePhase,
   Player,
+  PlayerAnswer,
   RoomConfig,
   RoomState,
   RoundState,
@@ -41,6 +45,9 @@ const BOT_NAMES = [
   'Pedro',
   'Camila',
 ];
+
+// Erro de regra de negócio ao entrar na sala (senha, lotação, fase, código)
+class JoinRoomError extends Error {}
 
 function pickBotAnswer(card: RoundState['card']): string {
   if (card.botAnswers && card.botAnswers.length > 0) {
@@ -65,6 +72,12 @@ export function useGameRoom() {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [passwordRequired, setPasswordRequired] = useState<boolean>(false);
+  const [submittingAnswer, setSubmittingAnswer] = useState<boolean>(false);
+  const [answerErrorState, setAnswerErrorState] = useState<{
+    message: string;
+    roundNumber: number | null;
+    phase: GamePhase;
+  } | null>(null);
 
   const unsubRef = useRef<(() => void) | null>(null);
 
@@ -75,16 +88,71 @@ export function useGameRoom() {
     };
   }, []);
 
-  const persistRoom = useCallback(
-    async (next: RoomState) => {
+  // Um novo erro de envio só vale para a rodada/fase atual
+  const answerError =
+    answerErrorState &&
+    answerErrorState.roundNumber === (room?.currentRound?.number ?? null) &&
+    answerErrorState.phase === room?.phase
+      ? answerErrorState.message
+      : null;
+
+  /**
+   * Grava apenas os campos informados (escrita atômica por campo).
+   *
+   * Importante: NUNCA usar `setDoc` com o objeto `room` inteiro aqui. Cada
+   * celular tem uma cópia local (snapshot) que pode estar alguns milissegundos
+   * atrasada; reescrever o documento inteiro apaga respostas/entradas de outros
+   * jogadores e, por causa das regras do Firestore (`isSubmittingOwnAnswer`),
+   * a escrita é rejeitada — o jogador fica preso sem conseguir enviar a resposta.
+   */
+  const patchRoom = useCallback(
+    async (patch: Partial<RoomState>) => {
+      if (!room) return;
       if (isDemoMode || !db) {
-        setRoom(next);
+        setRoom((prev) =>
+          prev ? { ...prev, ...patch, updatedAt: Date.now() } : prev
+        );
         return;
       }
-      const ref = doc(db, 'rooms', next.code);
-      await setDoc(ref, next);
+      await updateDoc(doc(db, 'rooms', room.code), {
+        ...patch,
+        updatedAt: Date.now(),
+      });
     },
-    [isDemoMode]
+    [room, isDemoMode]
+  );
+
+  /**
+   * Lê o estado mais recente do servidor dentro de uma transação, aplica o
+   * `updater` e grava só o resultado. Evita perder dados quando a TV e o
+   * celular VIP agem ao mesmo tempo.
+   */
+  const patchRoomAtomic = useCallback(
+    async (updater: (current: RoomState) => Partial<RoomState> | null) => {
+      if (!room) return;
+
+      if (isDemoMode || !db) {
+        setRoom((prev) => {
+          if (!prev) return prev;
+          const resolved = updater(prev);
+          if (!resolved) return prev;
+          return { ...prev, ...resolved, updatedAt: Date.now() } as RoomState;
+        });
+        return;
+      }
+
+      const database = db;
+      await runTransaction(database, async (tx) => {
+        const ref = doc(database, 'rooms', room.code);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const current = snap.data() as RoomState;
+        const resolved = updater(current);
+        if (!resolved) return;
+        tx.update(ref, { ...resolved, updatedAt: Date.now() });
+      });
+    },
+    [room, isDemoMode]
   );
 
   const subscribeToRoom = useCallback((code: string) => {
@@ -282,44 +350,41 @@ export function useGameRoom() {
         const uid = await ensureAnonymousAuth();
         setPlayerId(uid);
 
-        const ref = doc(db, 'rooms', code);
-        const snap = await getDoc(ref);
-        if (!snap.exists()) {
-          setPasswordRequired(false);
-          setError(`Sala "${code}" não encontrada.`);
-          setLoading(false);
-          return;
-        }
+        const database = db;
+        // Transação: dois celulares escaneando o QR ao mesmo tempo não se
+        // sobrescrevem (antes, o 2º jogador era rejeitado pelas regras).
+        await runTransaction(database, async (tx) => {
+          const ref = doc(database, 'rooms', code);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) {
+            throw new JoinRoomError(`Sala "${code}" não encontrada.`);
+          }
 
-        const data = snap.data() as RoomState;
-        const alreadyIn = data.players.some((p) => p.id === uid);
+          const data = snap.data() as RoomState;
+          const alreadyIn = data.players.some((p) => p.id === uid);
+          if (alreadyIn) return;
 
-        if (!alreadyIn) {
           if (data.password && data.password.trim().length > 0) {
             setPasswordRequired(true);
             if (!password.trim()) {
-              setError(
+              throw new JoinRoomError(
                 'Esta sala é protegida por senha. Digite a senha para entrar.'
               );
-              setLoading(false);
-              return;
             }
             if (password.trim() !== data.password) {
-              setError('Senha incorreta. Verifique com o Host da sala.');
-              setLoading(false);
-              return;
+              throw new JoinRoomError(
+                'Senha incorreta. Verifique com o Host da sala.'
+              );
             }
           }
 
           if (data.players.length >= 8) {
-            setError('Esta sala já está cheia (máximo de 8 jogadores).');
-            setLoading(false);
-            return;
+            throw new JoinRoomError(
+              'Esta sala já está cheia (máximo de 8 jogadores).'
+            );
           }
           if (data.phase !== 'lobby') {
-            setError('A partida já começou nesta sala.');
-            setLoading(false);
-            return;
+            throw new JoinRoomError('A partida já começou nesta sala.');
           }
 
           const becomesVip =
@@ -335,19 +400,23 @@ export function useGameRoom() {
             joinedAt: Date.now(),
           };
 
-          await updateDoc(ref, {
+          tx.update(ref, {
             players: [...data.players, newPlayer],
             ...(becomesVip ? { vipId: uid } : {}),
             updatedAt: Date.now(),
           });
-        }
+        });
 
         setPasswordRequired(false);
         setIsTvDisplay(false);
         subscribeToRoom(code);
       } catch (err) {
         console.error(err);
-        setError('Erro ao entrar na sala.');
+        if (err instanceof JoinRoomError) {
+          setError(err.message);
+        } else {
+          setError('Erro ao entrar na sala.');
+        }
       } finally {
         setLoading(false);
       }
@@ -367,21 +436,30 @@ export function useGameRoom() {
     setPasswordRequired(false);
 
     if (!wasTv && !isDemoMode && db && currentRoom && uid) {
+      const database = db;
       try {
-        const ref = doc(db, 'rooms', currentRoom.code);
-        const remaining = currentRoom.players.filter((p) => p.id !== uid);
-        if (
-          remaining.length === 0 &&
-          currentRoom.hostId === uid &&
-          currentRoom.mode !== 'local_tv'
-        ) {
-          await deleteDoc(ref);
-        } else if (remaining.length !== currentRoom.players.length) {
-          await updateDoc(ref, {
-            players: remaining,
-            updatedAt: Date.now(),
-          });
-        }
+        // Lê a lista mais recente antes de remover: se outro jogador entrou
+        // depois do último snapshot, a saída não é rejeitada pelas regras.
+        await runTransaction(database, async (tx) => {
+          const ref = doc(database, 'rooms', currentRoom.code);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+
+          const data = snap.data() as RoomState;
+          const remaining = data.players.filter((p) => p.id !== uid);
+          if (remaining.length === data.players.length) return;
+
+          if (
+            remaining.length === 0 &&
+            data.hostId === uid &&
+            data.mode !== 'local_tv'
+          ) {
+            tx.delete(ref);
+            return;
+          }
+
+          tx.update(ref, { players: remaining, updatedAt: Date.now() });
+        });
       } catch (err) {
         console.error(err);
       }
@@ -439,23 +517,15 @@ export function useGameRoom() {
   const updateConfig = useCallback(
     async (partial: Partial<RoomConfig>) => {
       if (!room) return;
-      const next: RoomState = {
-        ...room,
-        config: { ...room.config, ...partial },
-        updatedAt: Date.now(),
-      };
-      await persistRoom(next);
+      await patchRoom({ config: { ...room.config, ...partial } });
     },
-    [room, persistRoom]
+    [room, patchRoom]
   );
 
-  // Iniciar partida ou avançar para a próxima rodada
-  const startNextRound = useCallback(async () => {
-    if (!room) return;
-    const roundNumber = (room.currentRound?.number ?? 0) + 1;
-    const readerIdx = (roundNumber - 1) % room.players.length;
-    const reader = room.players[readerIdx];
-    const card = drawNextCard(room.config.decks, room.usedCardIds);
+  const buildNextRound = useCallback((current: RoomState) => {
+    const roundNumber = (current.currentRound?.number ?? 0) + 1;
+    const reader = current.players[(roundNumber - 1) % current.players.length];
+    const card = drawNextCard(current.config.decks, current.usedCardIds);
 
     const newRound: RoundState = {
       number: roundNumber,
@@ -468,16 +538,30 @@ export function useGameRoom() {
       majorityGroupIds: [],
     };
 
-    const next: RoomState = {
-      ...room,
-      phase: 'answering',
-      usedCardIds: [...room.usedCardIds, card.id],
+    return {
+      phase: 'answering' as const,
+      usedCardIds: [...current.usedCardIds, card.id],
       currentRound: newRound,
-      updatedAt: Date.now(),
     };
+  }, []);
 
-    await persistRoom(next);
-  }, [room, persistRoom]);
+  // Iniciar partida ou avançar para a próxima rodada
+  const startNextRound = useCallback(async () => {
+    if (!room) return;
+    setError(null);
+
+    try {
+      await patchRoomAtomic((current) => {
+        if (current.players.length === 0) return null;
+        // Ignora cliques duplicados (TV + celular VIP) na mesma rodada
+        if (current.phase === 'answering' && current.currentRound) return null;
+        return buildNextRound(current);
+      });
+    } catch (err) {
+      console.error(err);
+      setError('Não foi possível iniciar a rodada. Tente novamente.');
+    }
+  }, [room, patchRoomAtomic, buildNextRound]);
 
   // Bots respondem automaticamente no Modo Demo durante a fase 'answering'
   useEffect(() => {
@@ -523,163 +607,220 @@ export function useGameRoom() {
   // Enviar resposta da lousa
   const submitAnswer = useCallback(
     async (rawText: string) => {
-      if (!room || !room.currentRound || !playerId) return;
-      const trimmed = rawText.trim();
-      if (!trimmed) return;
+      const trimmed = rawText.trim().slice(0, 200);
+      if (!trimmed || !room || !playerId) return;
 
-      const nextAnswers = {
-        ...room.currentRound.answers,
-        [playerId]: {
-          playerId,
-          rawText: trimmed,
-          submittedAt: Date.now(),
-        },
+      setAnswerErrorState(null);
+      setSubmittingAnswer(true);
+
+      const answer: PlayerAnswer = {
+        playerId,
+        rawText: trimmed,
+        submittedAt: Date.now(),
       };
 
-      const next: RoomState = {
-        ...room,
-        currentRound: {
-          ...room.currentRound,
-          answers: nextAnswers,
-        },
-        updatedAt: Date.now(),
-      };
+      try {
+        if (isDemoMode || !db) {
+          setRoom((prev) => {
+            if (!prev?.currentRound) return prev;
+            return {
+              ...prev,
+              currentRound: {
+                ...prev.currentRound,
+                answers: { ...prev.currentRound.answers, [playerId]: answer },
+              },
+              updatedAt: Date.now(),
+            };
+          });
+          return;
+        }
 
-      await persistRoom(next);
+        // Escrita atômica de um único campo: grava só a resposta deste jogador
+        // e nunca sobrescreve as respostas que chegaram de outros celulares.
+        await updateDoc(
+          doc(db, 'rooms', room.code),
+          new FieldPath('currentRound', 'answers', playerId),
+          answer,
+          'updatedAt',
+          Date.now()
+        );
+      } catch (err) {
+        console.error(err);
+        setAnswerErrorState({
+          message:
+            'Não foi possível enviar sua resposta. Confira a conexão e tente de novo.',
+          roundNumber: room.currentRound?.number ?? null,
+          phase: room.phase,
+        });
+      } finally {
+        setSubmittingAnswer(false);
+      }
     },
-    [room, playerId, persistRoom]
+    [room, playerId, isDemoMode]
   );
 
   // Revelar todas as lousas e agrupar respostas automaticamente
   const revealAnswers = useCallback(async () => {
-    if (!room || !room.currentRound) return;
-    const groups = buildInitialGroups(room.currentRound.answers, room.players);
-    const { majorityGroupIds, penalizedPlayerIds } =
-      calculateRoundPenalties(groups);
+    if (!room) return;
 
-    const next: RoomState = {
-      ...room,
-      phase: 'comparing',
-      currentRound: {
-        ...room.currentRound,
-        groups,
-        majorityGroupIds,
-        penalizedPlayerIds,
-      },
-      updatedAt: Date.now(),
-    };
+    try {
+      await patchRoomAtomic((current) => {
+        if (!current.currentRound) return null;
+        const groups = buildInitialGroups(
+          current.currentRound.answers,
+          current.players
+        );
+        const { majorityGroupIds, penalizedPlayerIds } =
+          calculateRoundPenalties(groups);
 
-    await persistRoom(next);
-  }, [room, persistRoom]);
+        return {
+          phase: 'comparing',
+          currentRound: {
+            ...current.currentRound,
+            groups,
+            majorityGroupIds,
+            penalizedPlayerIds,
+          },
+        };
+      });
+    } catch (err) {
+      console.error(err);
+      setError('Não foi possível revelar as respostas. Tente novamente.');
+    }
+  }, [room, patchRoomAtomic]);
 
   // Mesclar dois grupos equivalentes (ação do Host/Leitor)
   const handleMergeGroups = useCallback(
     async (sourceGroupId: string, targetGroupId: string) => {
-      if (!room || !room.currentRound) return;
-      const groups = mergeGroups(
-        room.currentRound.groups,
-        sourceGroupId,
-        targetGroupId
-      );
-      const { majorityGroupIds, penalizedPlayerIds } =
-        calculateRoundPenalties(groups);
+      if (!room) return;
 
-      const next: RoomState = {
-        ...room,
-        currentRound: {
-          ...room.currentRound,
-          groups,
-          majorityGroupIds,
-          penalizedPlayerIds,
-        },
-        updatedAt: Date.now(),
-      };
-      await persistRoom(next);
+      try {
+        await patchRoomAtomic((current) => {
+          if (!current.currentRound) return null;
+          const groups = mergeGroups(
+            current.currentRound.groups,
+            sourceGroupId,
+            targetGroupId
+          );
+          const { majorityGroupIds, penalizedPlayerIds } =
+            calculateRoundPenalties(groups);
+
+          return {
+            currentRound: {
+              ...current.currentRound,
+              groups,
+              majorityGroupIds,
+              penalizedPlayerIds,
+            },
+          };
+        });
+      } catch (err) {
+        console.error(err);
+        setError('Não foi possível agrupar as respostas. Tente novamente.');
+      }
     },
-    [room, persistRoom]
+    [room, patchRoomAtomic]
   );
 
   // Separar um jogador de um grupo
   const handleSplitPlayer = useCallback(
     async (groupId: string, targetPlayerId: string) => {
-      if (!room || !room.currentRound) return;
-      const groups = splitPlayerFromGroup(
-        room.currentRound.groups,
-        groupId,
-        targetPlayerId,
-        room.currentRound.answers
-      );
-      const { majorityGroupIds, penalizedPlayerIds } =
-        calculateRoundPenalties(groups);
+      if (!room) return;
 
-      const next: RoomState = {
-        ...room,
-        currentRound: {
-          ...room.currentRound,
-          groups,
-          majorityGroupIds,
-          penalizedPlayerIds,
-        },
-        updatedAt: Date.now(),
-      };
-      await persistRoom(next);
+      try {
+        await patchRoomAtomic((current) => {
+          if (!current.currentRound) return null;
+          const groups = splitPlayerFromGroup(
+            current.currentRound.groups,
+            groupId,
+            targetPlayerId,
+            current.currentRound.answers
+          );
+          const { majorityGroupIds, penalizedPlayerIds } =
+            calculateRoundPenalties(groups);
+
+          return {
+            currentRound: {
+              ...current.currentRound,
+              groups,
+              majorityGroupIds,
+              penalizedPlayerIds,
+            },
+          };
+        });
+      } catch (err) {
+        console.error(err);
+        setError('Não foi possível separar o jogador. Tente novamente.');
+      }
     },
-    [room, persistRoom]
+    [room, patchRoomAtomic]
   );
 
   // Confirmar pontuação da rodada e distribuir os peixes
   const confirmRoundScoring = useCallback(async () => {
-    if (!room || !room.currentRound) return;
-    const { penalizedPlayerIds, majorityGroupIds, groups, number, card } =
-      room.currentRound;
+    if (!room) return;
 
-    const updatedPlayers = room.players.map((p) =>
-      penalizedPlayerIds.includes(p.id) ? { ...p, fish: p.fish + 1 } : p
-    );
+    try {
+      await patchRoomAtomic((current) => {
+        const round = current.currentRound;
+        if (!round) return null;
 
-    const majorityLabels = groups
-      .filter((g) => majorityGroupIds.includes(g.id))
-      .map((g) => g.label);
+        const { penalizedPlayerIds, majorityGroupIds, groups, number, card } =
+          round;
 
-    const historyEntry = {
-      roundNumber: number,
-      cardPrompt: card.prompt,
-      deck: card.deck,
-      majorityLabels,
-      penalizedPlayerIds,
-    };
+        const updatedPlayers = current.players.map((p) =>
+          penalizedPlayerIds.includes(p.id) ? { ...p, fish: p.fish + 1 } : p
+        );
 
-    const reachedRoundLimit =
-      room.config.winCondition === 'rounds' && number >= room.config.maxRounds;
-    const reachedFishLimit =
-      room.config.winCondition === 'fish_limit' &&
-      updatedPlayers.some((p) => p.fish >= room.config.fishLimit);
+        const majorityLabels = groups
+          .filter((g) => majorityGroupIds.includes(g.id))
+          .map((g) => g.label);
 
-    const next: RoomState = {
-      ...room,
-      phase: reachedRoundLimit || reachedFishLimit ? 'finished' : 'round_result',
-      players: updatedPlayers,
-      history: [...room.history, historyEntry],
-      updatedAt: Date.now(),
-    };
+        const historyEntry = {
+          roundNumber: number,
+          cardPrompt: card.prompt,
+          deck: card.deck,
+          majorityLabels,
+          penalizedPlayerIds,
+        };
 
-    await persistRoom(next);
-  }, [room, persistRoom]);
+        const reachedRoundLimit =
+          current.config.winCondition === 'rounds' &&
+          number >= current.config.maxRounds;
+        const reachedFishLimit =
+          current.config.winCondition === 'fish_limit' &&
+          updatedPlayers.some((p) => p.fish >= current.config.fishLimit);
+
+        return {
+          phase:
+            reachedRoundLimit || reachedFishLimit ? 'finished' : 'round_result',
+          players: updatedPlayers,
+          history: [...current.history, historyEntry],
+        };
+      });
+    } catch (err) {
+      console.error(err);
+      setError('Não foi possível confirmar a pontuação. Tente novamente.');
+    }
+  }, [room, patchRoomAtomic]);
 
   // Reiniciar partida mantendo os jogadores na sala
   const restartGame = useCallback(async () => {
     if (!room) return;
-    const next: RoomState = {
-      ...room,
-      phase: 'lobby',
-      players: room.players.map((p) => ({ ...p, fish: 0 })),
-      usedCardIds: [],
-      currentRound: null,
-      history: [],
-      updatedAt: Date.now(),
-    };
-    await persistRoom(next);
-  }, [room, persistRoom]);
+
+    try {
+      await patchRoomAtomic((current) => ({
+        phase: 'lobby',
+        players: current.players.map((p) => ({ ...p, fish: 0 })),
+        usedCardIds: [],
+        currentRound: null,
+        history: [],
+      }));
+    } catch (err) {
+      console.error(err);
+      setError('Não foi possível reiniciar a partida. Tente novamente.');
+    }
+  }, [room, patchRoomAtomic]);
 
   const currentPlayer = room?.players.find((p) => p.id === playerId) ?? null;
   const isHost = Boolean(
@@ -707,6 +848,8 @@ export function useGameRoom() {
     loading,
     error,
     passwordRequired,
+    submittingAnswer,
+    answerError,
     createRoom,
     createTvRoom,
     connectTvRoom,

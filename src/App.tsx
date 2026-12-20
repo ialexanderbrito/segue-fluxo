@@ -48,6 +48,8 @@ export function App() {
     loading,
     error,
     passwordRequired,
+    submittingAnswer,
+    answerError,
     createRoom,
     createTvRoom,
     connectTvRoom,
@@ -192,6 +194,8 @@ export function App() {
           room={room}
           playerId={playerId}
           isHost={isHost}
+          isSubmittingAnswer={submittingAnswer}
+          answerError={answerError}
           onSubmitAnswer={submitAnswer}
           onRevealAnswers={revealAnswers}
           onNextRound={startNextRound}
