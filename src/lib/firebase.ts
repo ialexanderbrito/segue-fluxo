@@ -75,7 +75,11 @@ const isTvBrowser = isSmartTvUserAgent() || getUrlTvOverride() === true;
 if (isFirebaseConfigured) {
   app = initializeApp(firebaseConfig);
 
-  if (recaptchaSiteKey && typeof window !== 'undefined') {
+  // Em Smart TVs (Samsung Tizen / The Frame, LG webOS, etc.), o script do
+  // reCAPTCHA Enterprise/v3 trava indefinidamente (nunca resolve o token),
+  // bloqueando signInAnonymously e Firestore para sempre. Por isso pulamos o
+  // App Check via reCAPTCHA em navegadores de TV.
+  if (recaptchaSiteKey && typeof window !== 'undefined' && !isTvBrowser) {
     try {
       if (
         import.meta.env.DEV &&
@@ -103,17 +107,14 @@ if (isFirebaseConfigured) {
     }
   }
 
-  // Em Smart TVs (Samsung Tizen, LG webOS, etc.), o IndexedDB do navegador
-  // embutido pode travar indefinidamente o signInAnonymously. Priorizamos
-  // localStorage / sessionStorage / memória para evitar carregamento infinito.
+  // Em Smart TVs (Samsung Tizen, LG webOS, etc.), o armazenamento do navegador
+  // (IndexedDB/localStorage) pode travar ou bloquear o signInAnonymously.
+  // Como cada sessão na TV abre uma nova sala, usar persistência em memória
+  // garante autenticação imediata sem travamentos.
   try {
     auth = initializeAuth(app, {
       persistence: isTvBrowser
-        ? [
-            browserLocalPersistence,
-            browserSessionPersistence,
-            inMemoryPersistence,
-          ]
+        ? inMemoryPersistence
         : [
             indexedDBLocalPersistence,
             browserLocalPersistence,

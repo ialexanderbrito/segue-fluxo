@@ -163,62 +163,60 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         className="safe-tv-screen min-h-screen w-full flex flex-col items-center justify-center"
       >
         <motion.div
-          initial={{ opacity: 0, y: 16, scale: 0.98 }}
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ type: 'spring', stiffness: 260, damping: 24 }}
           className="w-full max-w-4xl flex flex-col items-center"
         >
-          {/* Badge de reconhecimento automático de TV */}
-          <div className="mb-5 inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-white/95 border-2 border-white shadow-lg text-[#002B80] font-extrabold text-sm">
-            <HugeiconsIcon
-              icon={Tv01Icon}
-              size={22}
-              strokeWidth={2.3}
-              className="text-[#0066CC]"
-            />
-            <span>
-              {isAutoDetectedTv
-                ? 'TV reconhecida automaticamente'
-                : 'Modo TV ativado'}
-            </span>
-          </div>
-
-          {/* Logo gigante legível do sofá */}
-          <div className="text-center mb-7 select-none">
-            <h1 className="title-fluxo text-6xl lg:text-7xl font-bold leading-[0.94] -rotate-2">
+          {/* Header compacto: badge + logo + subtítulo para caber 100% na tela da TV sem rolagem */}
+          <div className="text-center mb-4 select-none">
+            <div className="mb-2 inline-flex items-center gap-2 px-4 py-1 rounded-full bg-white/95 border-2 border-white shadow-md text-[#002B80] font-extrabold text-xs">
+              <HugeiconsIcon
+                icon={Tv01Icon}
+                size={18}
+                strokeWidth={2.3}
+                className="text-[#0066CC]"
+              />
+              <span>
+                {isAutoDetectedTv
+                  ? 'TV reconhecida automaticamente'
+                  : 'Modo TV ativado'}
+              </span>
+            </div>
+            <h1 className="title-fluxo text-5xl lg:text-6xl font-bold leading-[0.95] -rotate-1">
               SEGUE O FLUXO
             </h1>
-            <p className="mt-4 text-xl lg:text-2xl font-extrabold text-[#06214D] max-w-2xl mx-auto">
+            <p className="mt-2 text-lg lg:text-xl font-extrabold text-[#06214D] max-w-2xl mx-auto">
               Responda igual à maioria ou leve um peixe! Cada jogador usa o
               próprio celular.
             </p>
           </div>
 
           {/* Card Principal TV (simples: 1 clique para criar sala) */}
-          <div className="w-full bg-white/96 rounded-[2.25rem] p-8 lg:p-10 shadow-2xl border-4 border-white">
+          <div className="w-full bg-white/96 rounded-[2rem] p-6 lg:p-7 shadow-2xl border-4 border-white">
             {/* 3 passos visuais rápidos */}
-            <div className="grid grid-cols-3 gap-4 mb-7">
-              <div className="rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] p-4 text-center">
-                <div className="w-9 h-9 mx-auto mb-2 rounded-full bg-[#002B80] text-white font-display font-bold text-lg flex items-center justify-center">
+            <div className="grid grid-cols-3 gap-3 mb-5">
+              <div className="rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] p-3 text-center">
+                <div className="w-8 h-8 mx-auto mb-1.5 rounded-full bg-[#002B80] text-white font-display font-bold text-base flex items-center justify-center">
                   1
                 </div>
-                <p className="font-display font-bold text-base text-[#002B80]">
+                <p className="font-display font-bold text-sm lg:text-base text-[#002B80]">
                   Crie a sala aqui
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] p-4 text-center">
-                <div className="w-9 h-9 mx-auto mb-2 rounded-full bg-[#0066CC] text-white font-display font-bold text-lg flex items-center justify-center">
+              <div className="rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] p-3 text-center">
+                <div className="w-8 h-8 mx-auto mb-1.5 rounded-full bg-[#0066CC] text-white font-display font-bold text-base flex items-center justify-center">
                   2
                 </div>
-                <p className="font-display font-bold text-base text-[#002B80]">
+                <p className="font-display font-bold text-sm lg:text-base text-[#002B80]">
                   Escaneie o QR Code
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] p-4 text-center">
-                <div className="w-9 h-9 mx-auto mb-2 rounded-full bg-[#FF3B1D] text-white font-display font-bold text-lg flex items-center justify-center">
+              <div className="rounded-2xl bg-[#ECFBFF] border-2 border-[#7CE3F8] p-3 text-center">
+                <div className="w-8 h-8 mx-auto mb-1.5 rounded-full bg-[#FF3B1D] text-white font-display font-bold text-base flex items-center justify-center">
                   3
                 </div>
-                <p className="font-display font-bold text-base text-[#002B80]">
+                <p className="font-display font-bold text-sm lg:text-base text-[#002B80]">
                   Jogue do sofá
                 </p>
               </div>
@@ -227,7 +225,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {error && (
               <div
                 role="alert"
-                className="mb-6 p-5 rounded-2xl bg-[#FFF2EF] border-2 border-[#FF3B1D] text-[#B81D00] text-lg font-extrabold text-center"
+                className="mb-4 p-4 rounded-2xl bg-[#FFF2EF] border-2 border-[#FF3B1D] text-[#B81D00] text-base font-extrabold text-center"
               >
                 {error}
               </div>
@@ -239,9 +237,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               type="button"
               disabled={loading || !isFirebaseConfigured}
               onClick={onCreateTvRoom}
-              className="tv-focusable w-full flex items-center justify-center gap-4 py-6 px-8 rounded-3xl bg-gradient-to-b from-[#FF5630] to-[#FF3B1D] hover:brightness-105 active:scale-[0.98] text-white font-display font-bold text-3xl shadow-[0_6px_0_#B81D00] transition cursor-pointer disabled:opacity-60"
+              className="tv-focusable w-full flex items-center justify-center gap-3.5 py-5 px-7 rounded-3xl bg-gradient-to-b from-[#FF5630] to-[#FF3B1D] hover:brightness-105 active:scale-[0.98] text-white font-display font-bold text-2xl lg:text-3xl shadow-[0_6px_0_#B81D00] transition cursor-pointer disabled:opacity-60"
             >
-              <HugeiconsIcon icon={PlayIcon} size={34} strokeWidth={2.5} />
+              <HugeiconsIcon icon={PlayIcon} size={30} strokeWidth={2.5} />
               <span>
                 {loading
                   ? 'Abrindo sala na TV...'
@@ -249,23 +247,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </span>
             </button>
 
-            <p className="mt-3 text-center text-sm font-bold text-[#06214D]/70">
+            <p className="mt-2.5 text-center text-sm font-bold text-[#06214D]/70">
               Pressione <strong className="text-[#002B80]">OK / Enter</strong>{' '}
               no controle para abrir o Telão com QR Code
             </p>
 
             {/* Ações secundárias grandes e espaçadas */}
-            <div className="mt-6 pt-6 border-t-2 border-[#DDF7FC] grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="mt-5 pt-5 border-t-2 border-[#DDF7FC] grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               {onConnectTvRoom && (
                 <button
                   type="button"
                   disabled={loading || !isFirebaseConfigured}
                   onClick={() => setShowConnectModal(true)}
-                  className="tv-focusable flex items-center justify-center gap-2.5 py-4 px-5 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] text-[#002B80] border-2 border-[#7CE3F8] font-display font-bold text-lg transition cursor-pointer disabled:opacity-50"
+                  className="tv-focusable flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] text-[#002B80] border-2 border-[#7CE3F8] font-display font-bold text-base lg:text-lg transition cursor-pointer disabled:opacity-50"
                 >
                   <HugeiconsIcon
                     icon={Login01Icon}
-                    size={22}
+                    size={20}
                     strokeWidth={2.3}
                   />
                   <span>Conectar Código</span>
@@ -275,11 +273,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setShowRules(true)}
-                className="tv-focusable flex items-center justify-center gap-2.5 py-4 px-5 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] text-[#002B80] border-2 border-[#7CE3F8] font-display font-bold text-lg transition cursor-pointer"
+                className="tv-focusable flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] text-[#002B80] border-2 border-[#7CE3F8] font-display font-bold text-base lg:text-lg transition cursor-pointer"
               >
                 <HugeiconsIcon
                   icon={HelpCircleIcon}
-                  size={22}
+                  size={20}
                   strokeWidth={2.3}
                 />
                 <span>Como Jogar</span>
@@ -289,11 +287,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <button
                   type="button"
                   onClick={onToggleTvMode}
-                  className="tv-focusable flex items-center justify-center gap-2.5 py-4 px-5 rounded-2xl bg-[#F3F8FC] hover:bg-[#E6F2FA] text-[#06214D] border-2 border-[#DDF7FC] font-display font-bold text-lg transition cursor-pointer"
+                  className="tv-focusable flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-[#F3F8FC] hover:bg-[#E6F2FA] text-[#06214D] border-2 border-[#DDF7FC] font-display font-bold text-base lg:text-lg transition cursor-pointer"
                 >
                   <HugeiconsIcon
                     icon={SmartPhone01Icon}
-                    size={22}
+                    size={20}
                     strokeWidth={2.2}
                   />
                   <span>Modo Normal</span>

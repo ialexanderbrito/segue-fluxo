@@ -182,11 +182,11 @@ html.has-pwa-banner body {
 
 /* ==================== MODO TV (10-FOOT UI PARA SMART TVs) ==================== */
 html[data-tv-mode="true"] {
-  font-size: clamp(19px, 1.35vw, 24px);
+  font-size: clamp(16px, 1.15vw, 20px);
 }
 
 .safe-tv-screen {
-  padding: clamp(1.5rem, 3.2vh, 2.75rem) clamp(2rem, 3.8vw, 3.75rem);
+  padding: clamp(1rem, 2.2vh, 2rem) clamp(1.5rem, 3vw, 3rem);
 }
 
 html[data-tv-mode="true"] button:focus-visible,
