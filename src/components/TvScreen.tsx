@@ -28,6 +28,7 @@ import type { RoomState } from '../types/game';
 interface TvScreenProps {
   room: RoomState;
   isTvHost: boolean;
+  isTvMode?: boolean;
   onStartGame: () => void;
   onRevealAnswers: () => void;
   onConfirmScoring: () => void;
@@ -39,6 +40,7 @@ interface TvScreenProps {
 export const TvScreen: React.FC<TvScreenProps> = ({
   room,
   isTvHost,
+  isTvMode = false,
   onStartGame,
   onRevealAnswers,
   onConfirmScoring,
@@ -51,8 +53,43 @@ export const TvScreen: React.FC<TvScreenProps> = ({
   const [revealStage, setRevealStage] = useState<0 | 1 | 2>(0);
   const [confirmClose, setConfirmClose] = useState(false);
 
+  const screenRef = useRef<HTMLDivElement>(null);
   const prevPlayerCountRef = useRef(room.players.length);
   const prevAllAnsweredRef = useRef(false);
+
+  // Navegação por setas (controle remoto da TV) entre os botões do Telão
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key !== 'ArrowDown' &&
+        e.key !== 'ArrowRight' &&
+        e.key !== 'ArrowUp' &&
+        e.key !== 'ArrowLeft'
+      ) {
+        return;
+      }
+      const root = screenRef.current;
+      if (!root) return;
+      const focusables = Array.from(
+        root.querySelectorAll<HTMLElement>('button:not([disabled])')
+      );
+      if (focusables.length === 0) return;
+      e.preventDefault();
+      const currentIndex = focusables.indexOf(
+        document.activeElement as HTMLElement
+      );
+      const delta =
+        e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+      const nextIndex =
+        currentIndex === -1
+          ? 0
+          : (currentIndex + delta + focusables.length) % focusables.length;
+      focusables[nextIndex]?.focus();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const inviteUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -188,7 +225,12 @@ export const TvScreen: React.FC<TvScreenProps> = ({
   const winners = sortedPlayers.filter((p) => p.fish === minFish);
 
   return (
-    <div className="min-h-screen w-full px-5 py-4 sm:px-8 sm:py-6 flex flex-col justify-between gap-5">
+    <div
+      ref={screenRef}
+      className={`min-h-screen w-full flex flex-col justify-between gap-5 ${
+        isTvMode ? 'safe-tv-screen' : 'px-5 py-4 sm:px-8 sm:py-6'
+      }`}
+    >
       {/* Top Bar do Telão */}
       <header className="flex items-center justify-between gap-4 bg-white/90 backdrop-blur-md rounded-3xl px-5 py-3 shadow-lg border-2 border-white">
         <div className="flex items-center gap-3">
@@ -300,25 +342,25 @@ export const TvScreen: React.FC<TvScreenProps> = ({
             >
               {/* Coluna do QR Code Gigante */}
               <div className="lg:col-span-5 bg-white/95 backdrop-blur-md rounded-[2rem] p-7 shadow-2xl border-2 border-white flex flex-col items-center justify-center text-center">
-                <span className="px-3.5 py-1 rounded-full bg-[#ECFBFF] border border-[#7CE3F8] text-[#0066CC] text-xs font-extrabold uppercase tracking-wider mb-4">
+                <span className="px-4 py-1.5 rounded-full bg-[#ECFBFF] border border-[#7CE3F8] text-[#0066CC] text-sm font-extrabold uppercase tracking-wider mb-4">
                   Aponte a câmera do celular
                 </span>
                 <div className="p-5 rounded-3xl bg-white shadow-inner border-4 border-[#7CE3F8] mb-5">
                   <QRCodeSVG
                     value={inviteUrl}
-                    size={220}
+                    size={isTvMode ? 280 : 220}
                     bgColor="#FFFFFF"
                     fgColor="#002B80"
                     level="M"
                   />
                 </div>
-                <div className="text-xs font-extrabold uppercase tracking-widest text-[#0066CC] mb-1">
+                <div className="text-sm font-extrabold uppercase tracking-widest text-[#0066CC] mb-1">
                   Ou digite o código da sala
                 </div>
-                <div className="font-display font-bold text-5xl sm:text-6xl tracking-[0.2em] text-[#FF3B1D] pl-3">
+                <div className="font-display font-bold text-6xl sm:text-7xl tracking-[0.2em] text-[#FF3B1D] pl-3">
                   {room.code}
                 </div>
-                <p className="mt-3 text-xs font-bold text-[#06214D]/60 break-all">
+                <p className="mt-3 text-sm font-bold text-[#06214D]/70 break-all">
                   {inviteUrl}
                 </p>
               </div>

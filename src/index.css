@@ -179,3 +179,27 @@ html.has-pwa-banner body {
     padding-bottom: calc(env(safe-area-inset-bottom) + 4.5rem);
   }
 }
+
+/* ==================== MODO TV (10-FOOT UI PARA SMART TVs) ==================== */
+html[data-tv-mode="true"] {
+  font-size: clamp(19px, 1.35vw, 24px);
+}
+
+.safe-tv-screen {
+  padding: clamp(1.5rem, 3.2vh, 2.75rem) clamp(2rem, 3.8vw, 3.75rem);
+}
+
+html[data-tv-mode="true"] button:focus-visible,
+html[data-tv-mode="true"] input:focus-visible,
+html[data-tv-mode="true"] .tv-focusable:focus-visible,
+.tv-focusable:focus-visible {
+  outline: 4px solid #FFE600;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 8px rgba(0, 43, 128, 0.35);
+}
+
+html[data-tv-mode="true"] button:focus,
+html[data-tv-mode="true"] .tv-focusable:focus {
+  outline: 4px solid #FFE600;
+  outline-offset: 4px;
+}

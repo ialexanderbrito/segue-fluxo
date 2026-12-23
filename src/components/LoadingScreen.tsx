@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { KoiSvg } from './FishToken';
 
@@ -6,20 +6,44 @@ interface LoadingScreenProps {
   message?: string;
   subtitle?: string;
   overlay?: boolean;
+  isTvMode?: boolean;
+  onCancel?: () => void;
 }
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   message = 'Seguindo o fluxo...',
   subtitle = 'Preparando a mesa para você',
   overlay = false,
+  isTvMode = false,
+  onCancel,
 }) => {
+  const [showCancel, setShowCancel] = useState(false);
+
+  useEffect(() => {
+    if (!onCancel) return;
+    const timer = window.setTimeout(() => setShowCancel(true), 3500);
+    return () => window.clearTimeout(timer);
+  }, [onCancel]);
+
+  useEffect(() => {
+    if (!showCancel || !onCancel) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.keyCode === 10009) {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [showCancel, onCancel]);
+
   return (
     <div
       role="status"
       aria-live="polite"
       className={
         overlay
-          ? 'fixed inset-0 z-50 flex flex-col items-center justify-center px-4 bg-[#06214D]/35 backdrop-blur-sm'
+          ? 'fixed inset-0 z-50 flex flex-col items-center justify-center px-4 bg-[#06214D]/45 backdrop-blur-sm'
           : 'min-h-screen flex flex-col items-center justify-center px-4 py-12'
       }
     >
@@ -27,7 +51,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         initial={{ opacity: 0, scale: 0.94, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 300, damping: 24 }}
-        className="w-full max-w-xs bg-white/94 backdrop-blur-md rounded-3xl p-6 sm:p-7 shadow-2xl border-2 border-white text-center"
+        className={`w-full ${
+          isTvMode ? 'max-w-md p-8' : 'max-w-xs p-6 sm:p-7'
+        } bg-white/96 backdrop-blur-md rounded-3xl shadow-2xl border-2 border-white text-center`}
       >
         {/* Animated Koi swimming */}
         <div className="relative mx-auto mb-4 flex items-center justify-center h-20 w-24">
@@ -66,11 +92,19 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
           />
         </div>
 
-        <p className="font-display font-bold text-lg text-[#06214D]">
+        <p
+          className={`font-display font-bold text-[#06214D] ${
+            isTvMode ? 'text-2xl' : 'text-lg'
+          }`}
+        >
           {message}
         </p>
         {subtitle && (
-          <p className="mt-1 text-xs sm:text-sm font-semibold text-[#06214D]/65">
+          <p
+            className={`mt-1 font-semibold text-[#06214D]/65 ${
+              isTvMode ? 'text-base' : 'text-xs sm:text-sm'
+            }`}
+          >
             {subtitle}
           </p>
         )}
@@ -94,6 +128,19 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             />
           ))}
         </div>
+
+        {showCancel && onCancel && (
+          <button
+            type="button"
+            autoFocus={isTvMode}
+            onClick={onCancel}
+            className={`tv-focusable mt-5 w-full rounded-2xl bg-[#ECFBFF] hover:bg-[#DDF7FC] border-2 border-[#7CE3F8] text-[#002B80] font-display font-bold transition cursor-pointer ${
+              isTvMode ? 'py-3 text-lg' : 'py-2.5 text-sm'
+            }`}
+          >
+            Cancelar
+          </button>
+        )}
       </motion.div>
     </div>
   );

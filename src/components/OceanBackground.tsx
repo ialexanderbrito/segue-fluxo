@@ -140,8 +140,14 @@ const KOI_SCHOOL: SwimmingFish[] = [
   },
 ];
 
-export const OceanBackground: React.FC = React.memo(() => {
-  return (
+interface OceanBackgroundProps {
+  reducedMotion?: boolean;
+}
+
+export const OceanBackground: React.FC<OceanBackgroundProps> = React.memo(
+  ({ reducedMotion = false }) => {
+    const visibleFish = reducedMotion ? KOI_SCHOOL.slice(0, 5) : KOI_SCHOOL;
+    return (
     <div
       aria-hidden="true"
       className="fixed inset-0 -z-10 overflow-hidden bg-gradient-to-br from-[#7CE3F8] via-[#4FD1F5] to-[#19B5E8]"
@@ -187,7 +193,7 @@ export const OceanBackground: React.FC = React.memo(() => {
       </svg>
 
       {/* Swimming school of orange koi fish */}
-      {KOI_SCHOOL.map((fish) => (
+      {visibleFish.map((fish) => (
         <div
           key={fish.id}
           className={`absolute left-0 pointer-events-none will-change-transform ${fish.sizeClass} ${fish.opacity} ${
@@ -225,7 +231,8 @@ export const OceanBackground: React.FC = React.memo(() => {
         style={{ animationDuration: '5.8s', animationDelay: '1.5s' }}
       />
     </div>
-  );
-});
+    );
+  }
+);
 
 OceanBackground.displayName = 'OceanBackground';

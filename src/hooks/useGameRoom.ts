@@ -9,7 +9,13 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, ensureAnonymousAuth, isFirebaseConfigured } from '../lib/firebase';
+import {
+  db,
+  ensureAnonymousAuth,
+  formatFirebaseError,
+  isFirebaseConfigured,
+  withTimeout,
+} from '../lib/firebase';
 import {
   AVATAR_COLORS,
   buildInitialGroups,
@@ -80,6 +86,13 @@ export function useGameRoom() {
   } | null>(null);
 
   const unsubRef = useRef<(() => void) | null>(null);
+  const opIdRef = useRef<number>(0);
+
+  const cancelPendingOperation = useCallback(() => {
+    opIdRef.current += 1;
+    setLoading(false);
+    setError('Conexão cancelada. Você pode tentar novamente quando quiser.');
+  }, []);
 
   // Limpa listener do Firestore ao desmontar
   useEffect(() => {
@@ -181,6 +194,7 @@ export function useGameRoom() {
   // Criar sala (Online ou Demo)
   const createRoom = useCallback(
     async (playerName: string, forceDemo = false, password = '') => {
+      const opId = ++opIdRef.current;
       setError(null);
       setPasswordRequired(false);
       setLoading(true);
@@ -188,9 +202,14 @@ export function useGameRoom() {
       setIsDemoMode(useDemo);
 
       try {
+        if (!useDemo && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          throw new Error('Sem conexão com a internet. Verifique o Wi-Fi e tente novamente.');
+        }
+
         const uid = useDemo
           ? `local-${Math.random().toString(36).slice(2, 9)}`
           : await ensureAnonymousAuth();
+        if (opId !== opIdRef.current) return;
         setPlayerId(uid);
 
         const code = generateRoomCode();
@@ -241,14 +260,28 @@ export function useGameRoom() {
         if (useDemo) {
           setRoom(newRoom);
         } else {
-          await setDoc(doc(db!, 'rooms', code), newRoom);
+          await withTimeout(
+            setDoc(doc(db!, 'rooms', code), newRoom),
+            15000,
+            'Não foi possível criar a sala a tempo. Verifique sua conexão e tente novamente.'
+          );
+          if (opId !== opIdRef.current) return;
+          setRoom(newRoom);
           subscribeToRoom(code);
         }
       } catch (err) {
+        if (opId !== opIdRef.current) return;
         console.error(err);
-        setError('Não foi possível criar a sala. Verifique sua conexão.');
+        setError(
+          formatFirebaseError(
+            err,
+            'Não foi possível criar a sala. Verifique sua conexão.'
+          )
+        );
       } finally {
-        setLoading(false);
+        if (opId === opIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [subscribeToRoom]
@@ -256,6 +289,7 @@ export function useGameRoom() {
 
   // Criar sala Presencial (Telão / TV): a TV é o hostId e o 1º celular que entrar vira vipId
   const createTvRoom = useCallback(async () => {
+    const opId = ++opIdRef.current;
     setError(null);
     if (!isFirebaseConfigured || !db) {
       setError(
@@ -264,10 +298,16 @@ export function useGameRoom() {
       return;
     }
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError('A TV parece estar sem internet. Verifique o Wi-Fi e tente novamente.');
+      return;
+    }
+
     setLoading(true);
     setIsDemoMode(false);
     try {
       const uid = await ensureAnonymousAuth();
+      if (opId !== opIdRef.current) return;
       const code = generateRoomCode();
       const now = Date.now();
 
@@ -286,24 +326,46 @@ export function useGameRoom() {
         updatedAt: now,
       };
 
+      await withTimeout(
+        setDoc(doc(db, 'rooms', code), newRoom),
+        15000,
+        'O servidor demorou demais para abrir a sala na TV. Verifique a conexão e tente novamente.'
+      );
+      if (opId !== opIdRef.current) return;
+
       setPlayerId(uid);
       setIsTvDisplay(true);
-      await setDoc(doc(db, 'rooms', code), newRoom);
+      setRoom(newRoom);
       subscribeToRoom(code);
     } catch (err) {
+      if (opId !== opIdRef.current) return;
       console.error(err);
-      setError('Não foi possível abrir o Telão. Verifique sua conexão.');
+      setIsTvDisplay(false);
+      setError(
+        formatFirebaseError(
+          err,
+          'Não foi possível abrir o Telão. Verifique a conexão da TV e tente novamente.'
+        )
+      );
     } finally {
-      setLoading(false);
+      if (opId === opIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [subscribeToRoom]);
 
   // Conectar um Telão / TV a uma sala existente (ex: via rota /tv/CODIGO)
   const connectTvRoom = useCallback(
     async (roomCode: string) => {
+      const opId = ++opIdRef.current;
       setError(null);
       if (!isFirebaseConfigured || !db) {
         setError('Firebase não configurado no .env.local.');
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setError('A TV parece estar sem internet. Verifique o Wi-Fi e tente novamente.');
         return;
       }
 
@@ -312,21 +374,33 @@ export function useGameRoom() {
       try {
         const code = roomCode.trim().toUpperCase();
         const uid = await ensureAnonymousAuth();
+        if (opId !== opIdRef.current) return;
         const ref = doc(db, 'rooms', code);
-        const snap = await getDoc(ref);
+        const snap = await withTimeout(
+          getDoc(ref),
+          15000,
+          'Tempo esgotado ao buscar a sala. Verifique a conexão e tente novamente.'
+        );
+        if (opId !== opIdRef.current) return;
         if (!snap.exists()) {
           setError(`Sala "${code}" não encontrada.`);
-          setLoading(false);
           return;
         }
         setPlayerId(uid);
         setIsTvDisplay(true);
+        setRoom(snap.data() as RoomState);
         subscribeToRoom(code);
       } catch (err) {
+        if (opId !== opIdRef.current) return;
         console.error(err);
-        setError('Erro ao conectar o Telão à sala.');
+        setIsTvDisplay(false);
+        setError(
+          formatFirebaseError(err, 'Erro ao conectar o Telão à sala.')
+        );
       } finally {
-        setLoading(false);
+        if (opId === opIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [subscribeToRoom]
@@ -335,6 +409,7 @@ export function useGameRoom() {
   // Entrar em sala existente (Firebase Online)
   const joinRoom = useCallback(
     async (roomCode: string, playerName: string, password = '') => {
+      const opId = ++opIdRef.current;
       setError(null);
       if (!isFirebaseConfigured || !db) {
         setError(
@@ -348,77 +423,86 @@ export function useGameRoom() {
       try {
         const code = roomCode.trim().toUpperCase();
         const uid = await ensureAnonymousAuth();
+        if (opId !== opIdRef.current) return;
         setPlayerId(uid);
 
         const database = db;
         // Transação: dois celulares escaneando o QR ao mesmo tempo não se
         // sobrescrevem (antes, o 2º jogador era rejeitado pelas regras).
-        await runTransaction(database, async (tx) => {
-          const ref = doc(database, 'rooms', code);
-          const snap = await tx.get(ref);
-          if (!snap.exists()) {
-            throw new JoinRoomError(`Sala "${code}" não encontrada.`);
-          }
+        await withTimeout(
+          runTransaction(database, async (tx) => {
+            const ref = doc(database, 'rooms', code);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) {
+              throw new JoinRoomError(`Sala "${code}" não encontrada.`);
+            }
 
-          const data = snap.data() as RoomState;
-          const alreadyIn = data.players.some((p) => p.id === uid);
-          if (alreadyIn) return;
+            const data = snap.data() as RoomState;
+            const alreadyIn = data.players.some((p) => p.id === uid);
+            if (alreadyIn) return;
 
-          if (data.password && data.password.trim().length > 0) {
-            setPasswordRequired(true);
-            if (!password.trim()) {
+            if (data.password && data.password.trim().length > 0) {
+              setPasswordRequired(true);
+              if (!password.trim()) {
+                throw new JoinRoomError(
+                  'Esta sala é protegida por senha. Digite a senha para entrar.'
+                );
+              }
+              if (password.trim() !== data.password) {
+                throw new JoinRoomError(
+                  'Senha incorreta. Verifique com o Host da sala.'
+                );
+              }
+            }
+
+            if (data.players.length >= 8) {
               throw new JoinRoomError(
-                'Esta sala é protegida por senha. Digite a senha para entrar.'
+                'Esta sala já está cheia (máximo de 8 jogadores).'
               );
             }
-            if (password.trim() !== data.password) {
-              throw new JoinRoomError(
-                'Senha incorreta. Verifique com o Host da sala.'
-              );
+            if (data.phase !== 'lobby') {
+              throw new JoinRoomError('A partida já começou nesta sala.');
             }
-          }
 
-          if (data.players.length >= 8) {
-            throw new JoinRoomError(
-              'Esta sala já está cheia (máximo de 8 jogadores).'
-            );
-          }
-          if (data.phase !== 'lobby') {
-            throw new JoinRoomError('A partida já começou nesta sala.');
-          }
+            const becomesVip =
+              data.mode === 'local_tv' &&
+              (!data.vipId || data.players.length === 0);
 
-          const becomesVip =
-            data.mode === 'local_tv' &&
-            (!data.vipId || data.players.length === 0);
+            const newPlayer: Player = {
+              id: uid,
+              name: playerName.trim() || `Jogador ${data.players.length + 1}`,
+              fish: 0,
+              isHost: becomesVip,
+              avatarColor: AVATAR_COLORS[data.players.length % AVATAR_COLORS.length],
+              joinedAt: Date.now(),
+            };
 
-          const newPlayer: Player = {
-            id: uid,
-            name: playerName.trim() || `Jogador ${data.players.length + 1}`,
-            fish: 0,
-            isHost: becomesVip,
-            avatarColor: AVATAR_COLORS[data.players.length % AVATAR_COLORS.length],
-            joinedAt: Date.now(),
-          };
-
-          tx.update(ref, {
-            players: [...data.players, newPlayer],
-            ...(becomesVip ? { vipId: uid } : {}),
-            updatedAt: Date.now(),
-          });
-        });
+            tx.update(ref, {
+              players: [...data.players, newPlayer],
+              ...(becomesVip ? { vipId: uid } : {}),
+              updatedAt: Date.now(),
+            });
+          }),
+          15000,
+          'Tempo esgotado ao entrar na sala. Verifique sua conexão e tente novamente.'
+        );
+        if (opId !== opIdRef.current) return;
 
         setPasswordRequired(false);
         setIsTvDisplay(false);
         subscribeToRoom(code);
       } catch (err) {
+        if (opId !== opIdRef.current) return;
         console.error(err);
         if (err instanceof JoinRoomError) {
           setError(err.message);
         } else {
-          setError('Erro ao entrar na sala.');
+          setError(formatFirebaseError(err, 'Erro ao entrar na sala.'));
         }
       } finally {
-        setLoading(false);
+        if (opId === opIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [subscribeToRoom]
@@ -854,6 +938,7 @@ export function useGameRoom() {
     createTvRoom,
     connectTvRoom,
     joinRoom,
+    cancelPendingOperation,
     leaveRoom,
     deleteRoom,
     addBot,

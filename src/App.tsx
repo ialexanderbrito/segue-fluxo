@@ -10,6 +10,7 @@ import { GameTable } from './components/GameTable';
 import { TvScreen } from './components/TvScreen';
 import { PhoneController } from './components/PhoneController';
 import { useGameRoom } from './hooks/useGameRoom';
+import { useTvMode } from './hooks/useTvMode';
 
 type AppRoute =
   | { type: 'home' }
@@ -54,6 +55,7 @@ export function App() {
     createTvRoom,
     connectTvRoom,
     joinRoom,
+    cancelPendingOperation,
     leaveRoom,
     deleteRoom,
     addBot,
@@ -67,6 +69,8 @@ export function App() {
     confirmRoundScoring,
     restartGame,
   } = useGameRoom();
+
+  const { isTvMode, isAutoDetectedTv, toggleTvMode } = useTvMode();
 
   const [pathname, setPathname] = useState<string>(
     () => window.location.pathname
@@ -129,15 +133,19 @@ export function App() {
 
   return (
     <>
-      <OceanBackground />
-      <PwaInstallBanner />
+      <OceanBackground reducedMotion={isTvMode} />
+      {!isTvMode && <PwaInstallBanner />}
       {loading && (
         <LoadingScreen
           overlay
+          isTvMode={isTvMode}
+          onCancel={cancelPendingOperation}
           message={
             route.type === 'invite'
               ? `Entrando na sala ${route.code}...`
-              : 'Seguindo o fluxo...'
+              : isTvMode
+                ? 'Abrindo sala na TV...'
+                : 'Seguindo o fluxo...'
           }
           subtitle="Conectando à mesa em tempo real"
         />
@@ -158,18 +166,23 @@ export function App() {
         ) : (
           <HomeScreen
             isFirebaseConfigured={isFirebaseConfigured}
+            isTvMode={isTvMode}
+            isAutoDetectedTv={isAutoDetectedTv}
             loading={loading}
             error={error}
             passwordRequired={passwordRequired}
             onCreateRoom={createRoom}
             onCreateTvRoom={createTvRoom}
+            onConnectTvRoom={connectTvRoom}
             onJoinRoom={joinRoom}
+            onToggleTvMode={toggleTvMode}
           />
         )
       ) : isTvDisplay ? (
         <TvScreen
           room={room}
           isTvHost={isTvHost}
+          isTvMode={isTvMode}
           onStartGame={startNextRound}
           onRevealAnswers={revealAnswers}
           onConfirmScoring={confirmRoundScoring}
